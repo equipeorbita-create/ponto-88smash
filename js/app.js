@@ -40,11 +40,15 @@ async function iniciar() {
   const perfil = r.perfil;
   if (perfil.papel === "quiosque") { location.replace("ponto.html"); return; }
 
-  $("quem").textContent = `${perfil.nome} · ${PAPEIS[perfil.papel] || perfil.papel}`;
+  $("quem").textContent = `${perfil.nome} · ${PAPEIS[perfil.papel] || "perfil inválido"}`;
   const minhas = TELAS.filter((t) => t.papeis.includes(perfil.papel));
   $("menu").innerHTML = minhas.map((t) => `<button data-id="${t.id}">${t.nome}</button>`).join("");
   $("menu").addEventListener("click", (e) => { const t = minhas.find((x) => x.id === e.target.dataset?.id); if (t) abrir(t, perfil); });
-  if (!minhas.length) { $("conteudo").innerHTML = card("Seu perfil não tem telas liberadas."); return; }
+  if (!minhas.length) {
+    $("conteudo").innerHTML = card(PAPEIS[perfil.papel] ? "Seu perfil não tem telas liberadas."
+      : `<p class="text-red-700 font-semibold">Perfil não reconhecido: “${esc(perfil.papel)}”.</p><p class="mt-2">No Firebase > Firestore > usuarios > seu documento, o campo <b>papel</b> precisa ser exatamente: <code>admin</code>, <code>gerente</code>, <code>funcionario</code> ou <code>quiosque</code> (minúsculo, sem acento).</p>`);
+    return;
+  }
   abrir(minhas.find((t) => `#${t.id}` === location.hash) || minhas[0], perfil);
 }
 
