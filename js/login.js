@@ -3,7 +3,7 @@ import { auth, configurado, carregarPerfil, usuarioAtual, sair, erroAmigavel } f
 
 const $ = (id) => document.getElementById(id);
 window.loginPronto = true; // avisa o index.html que o código carregou
-const msg = (texto, erro = true) => { $("msg").textContent = texto; $("msg").className = `text-sm text-center min-h-[1.25rem] ${erro ? "text-red-700" : "text-green-700"}`; };
+const msg = (texto, erro = true) => { $("msg").textContent = texto; $("msg").className = `text-sm text-center min-h-[1.25rem] ${erro ? "text-red-700" : "text-stone-700"}`; };
 
 // Para onde cada perfil vai depois de entrar
 function destino(perfil) { return perfil.papel === "quiosque" ? "ponto.html" : "app.html"; }

@@ -259,6 +259,7 @@ t("feriados", () => {
   assert.ok(feriadosNacionais(2025).has("2025-04-18")); assert.ok(feriadosNacionais(2027).has("2027-03-26"));
   const m = feriadosDoMes("2026-03", [{ data: "2026-03-19", nome: "São José" }, { data: "2026-04-01", nome: "x" }]);
   assert.equal(m.size, 1); assert.equal(m.get("2026-03-19"), "São José");
+  const rec = feriadosDoMes("2027-03", [{ data: "03-25", nome: "Data Magna" }]); assert.equal(rec.get("2027-03-25"), "Data Magna", "feriado que se repete todo ano");
 });
 t("análise legal do mês", () => {
   const ficha = { horaEntrada: "18:00", horaSaida: "02:00", dias: [0, 1, 2, 3, 4, 5, 6] };
@@ -276,7 +277,7 @@ t("análise legal do mês", () => {
 });
 t("comprovante", () => {
   const txt = textoComprovante({ empresa: { nome: "88 Smash", cnpj: "00.000.000/0001-00" }, nome: "Ana", tipoNome: "Entrada", ms: H("2026-12-14", "17:05"), id: "abc", origem: "quiosque", metodo: "facial" });
-  assert.match(txt, /CNPJ 00\.000\.000\/0001-00/); assert.match(txt, /14\/12\/2026, 17:05:00/); assert.match(txt, /tablet da loja · verificação: facial/); assert.match(txt, /Código: abc/);
+  assert.match(txt, /CNPJ 00\.000\.000\/0001-00/); assert.match(txt, /14\/12\/2026, 17:05:00 \(horário de Brasília/); assert.match(txt, /tablet da loja · verificação: facial/); assert.match(txt, /Código: abc/);
 });
 
 console.log(`\n${ok} testes ok, ${falhou} falharam.`);

@@ -3,14 +3,17 @@ import { aplicarEdicoes } from "./ponto-edicao.js";
 import { consistente, mediaDescritores, validoModelo } from "./facial.js";
 import { TIPOS_PONTO, diaLocal, horaLocal } from "./ponto.js";
 import { BATEM_PONTO } from "./cadastro.js";
+import { EMPRESA, GUARDA_ANOS } from "./empresa.js";
 
-export const TERMO_VERSAO = "v1";
+export const TERMO_VERSAO = "v2";
 export const TERMO_TEXTO = [
-  "Para registrar o ponto pelo rosto, a 88 Smash guarda um código numérico do seu rosto (128 números). Não é uma foto e não permite refazer a sua imagem.",
-  "Esse código serve só para identificar você no tablet de ponto da loja. Ele não é compartilhado com ninguém.",
-  "A cada registro, o tablet tira uma foto de conferência, guardada em pasta privada da empresa no Google Drive, com acesso restrito aos donos.",
-  "Você pode recusar e usar só a senha, sem nenhum prejuízo. Também pode pedir aos donos, a qualquer momento, para apagar o seu código.",
-  "Base: Lei Geral de Proteção de Dados (Lei 13.709/2018), com o seu consentimento.",
+  `Quem cuida dos dados: ${EMPRESA.razao} (CNPJ ${EMPRESA.cnpj}), ${EMPRESA.endereco}. Contato para privacidade: ${EMPRESA.email} · ${EMPRESA.telefone}.`,
+  "O que guardamos: um código numérico do seu rosto (128 números). Não é uma foto e não permite refazer a sua imagem.",
+  "Para quê: identificar você no tablet de ponto da loja e evitar que alguém registre o ponto no seu lugar. O código não é compartilhado com ninguém.",
+  `Foto de conferência: a cada registro no tablet (para todos, com ou sem rosto cadastrado) é tirada uma foto, guardada em pasta privada da empresa no Google Drive, com acesso só dos donos. As fotos são apagadas automaticamente depois de ${GUARDA_ANOS} anos.`,
+  "Onde ficam: nos serviços do Google (Firebase e Google Drive), que podem usar servidores fora do Brasil.",
+  "Seus direitos: você pode recusar e usar só a senha, sem nenhum prejuízo, e pode revogar a qualquer momento em “Meu ponto” ou pedindo aos donos. O código do rosto também é apagado quando você sai da empresa.",
+  "Base legal (LGPD, Lei 13.709/2018, art. 11): o seu consentimento e a prevenção à fraude na identificação.",
 ];
 
 // Pessoas que aparecem no tablet: ativas, que batem ponto, em ordem de nome.

@@ -2,37 +2,49 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#904113" />
-  <title>Ponto 88 Smash · Entrar</title>
+  <title>Entrar · Ponto 88 Smash</title>
   <link rel="icon" href="img/icone.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="js/tema.js"></script>
+  <link rel="stylesheet" href="css/app.css" />
 </head>
-<body class="min-h-screen bg-creme-claro text-stone-900 flex items-center justify-center p-4">
-  <main class="w-full max-w-sm">
-    <img src="img/logo.png" alt="88 Smash Hamburgueria" class="w-44 h-44 mx-auto rounded-3xl shadow-sm" />
-    <h1 class="font-titulo text-4xl text-marca text-center mt-4 tracking-wide">Ponto da equipe</h1>
+<body class="min-h-screen">
+  <div class="grid min-h-screen lg:grid-cols-2">
+    <!-- lado da marca (computador) -->
+    <section class="relative hidden flex-col justify-between overflow-hidden bg-marca p-12 text-white lg:flex" aria-hidden="true">
+      <div class="font-titulo text-3xl tracking-wide">Ponto 88 Smash</div>
+      <img src="img/logo-escuro.png" alt="" class="mx-auto w-80 max-w-full rounded-[2.5rem] shadow-elevado" />
+      <p class="max-w-md text-lg text-white/90">O ponto do dia a dia é batido no <b>tablet da loja</b>. Aqui você acompanha registros, pedidos de ajuste, escala e fechamento do mês.</p>
+    </section>
 
-    <form id="form" class="mt-6 bg-white rounded-2xl shadow-sm border border-creme-escuro p-5 space-y-4">
-      <label class="block">
-        <span class="text-sm font-medium">E-mail</span>
-        <input id="email" type="email" autocomplete="username" required
-          class="mt-1 w-full rounded-xl border border-stone-300 px-3 py-3 focus:outline-none focus:ring-2 focus:ring-marca" />
-      </label>
-      <label class="block">
-        <span class="text-sm font-medium">Senha</span>
-        <input id="senha" type="password" autocomplete="current-password" required
-          class="mt-1 w-full rounded-xl border border-stone-300 px-3 py-3 focus:outline-none focus:ring-2 focus:ring-marca" />
-      </label>
-      <button id="entrar" type="submit"
-        class="w-full rounded-xl bg-marca hover:bg-marca-escuro text-creme font-semibold py-3 disabled:opacity-60">Entrar</button>
-      <button id="esqueci" type="button" class="w-full text-sm text-marca underline">Esqueci minha senha</button>
-      <p id="msg" class="text-sm text-center min-h-[1.25rem]" role="status"></p>
-    </form>
-  </main>
+    <!-- formulário -->
+    <main class="flex flex-col px-5 py-8 sm:px-10">
+      <div class="flex flex-1 flex-col items-center justify-center">
+        <div class="w-full max-w-sm">
+          <img src="img/logo.png" alt="88 Smash Hamburgueria" class="mx-auto mb-6 h-28 w-28 rounded-3xl shadow-cartao lg:hidden" />
+          <h1 class="text-2xl font-semibold text-stone-900">Entrar</h1>
+          <p class="mt-1 text-stone-600">Use o e-mail e a senha que o dono cadastrou para você.</p>
+
+          <form id="form" class="mt-6 space-y-4" novalidate>
+            <label class="rotulo">E-mail
+              <input id="email" type="email" autocomplete="username" inputmode="email" required class="campo" />
+            </label>
+            <label class="rotulo">Senha
+              <input id="senha" type="password" autocomplete="current-password" required class="campo" />
+            </label>
+            <button id="entrar" type="submit" class="btn-primario w-full min-h-[48px] text-base">Entrar</button>
+            <p id="msg" class="min-h-[1.25rem] text-center text-sm" role="status" aria-live="polite"></p>
+            <button id="esqueci" type="button" class="btn-discreto w-full">Esqueci minha senha</button>
+          </form>
+        </div>
+      </div>
+      <footer class="mx-auto mt-8 max-w-sm text-center text-xs leading-relaxed text-stone-600">
+        <p id="empresaRodape">Hamburgueria 88 Smash LTDA · CNPJ 46.393.861/0001-88</p>
+        <p><a href="privacidade.html" class="font-medium text-marca underline">Aviso de privacidade</a></p>
+      </footer>
+    </main>
+  </div>
+
   <script type="module" src="js/login.js"></script>
   <script>
     // Se o login.js não carregar (ex.: erro no js/firebase-config.js), mostra o aviso em vez de só recarregar a página.
@@ -40,7 +52,7 @@
       if (window.loginPronto) return;
       e.preventDefault();
       var m = document.getElementById("msg");
-      m.className = "text-sm text-center min-h-[1.25rem] text-red-700";
+      m.className = "min-h-[1.25rem] text-center text-sm text-red-700";
       m.textContent = "O sistema não carregou. Confira o arquivo js/firebase-config.js (precisa começar com: export const firebaseConfig) e recarregue com Ctrl+Shift+R.";
     });
   </script>

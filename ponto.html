@@ -2,45 +2,45 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <!-- tablet da loja: é AQUI que o ponto do dia a dia é batido -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#904113" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>Ponto 88 Smash · Tablet</title>
   <link rel="icon" href="img/icone.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="js/tema.js"></script>
+  <link rel="stylesheet" href="css/app.css" />
   <style>
     body { -webkit-user-select: none; user-select: none; touch-action: manipulation; }
     #video { transform: scaleX(-1); } /* espelho, como selfie */
   </style>
 </head>
-<body class="min-h-screen bg-creme-claro text-stone-900 flex flex-col">
-  <header class="bg-marca text-creme">
-    <div class="px-5 py-3 flex items-center gap-4">
-      <img src="img/logo-escuro.png" alt="88 Smash" class="w-14 h-14 rounded-xl" />
-      <div class="flex-1">
-        <div class="font-titulo text-3xl leading-none tracking-wide">Ponto 88 Smash</div>
-        <div id="data" class="text-sm opacity-90"></div>
+<body class="flex min-h-screen flex-col bg-fundo">
+  <header class="bg-marca text-white">
+    <div class="mx-auto flex max-w-7xl items-center gap-4 px-5 py-3 sm:px-8 sm:py-4">
+      <img src="img/logo-escuro.png" alt="88 Smash" class="h-14 w-14 rounded-2xl ring-2 ring-white/20 sm:h-16 sm:w-16" />
+      <div class="min-w-0 flex-1">
+        <div class="font-titulo text-3xl leading-none tracking-wide sm:text-4xl">Ponto 88 Smash</div>
+        <div id="data" class="mt-1 truncate text-base text-white/90"></div>
       </div>
-      <div id="rede" class="text-xs rounded-full px-2 py-1"></div>
-      <div id="relogio" class="font-titulo text-5xl tabular-nums tracking-wider"></div>
+      <div id="rede" class="hidden sm:flex" aria-live="polite"></div>
+      <div id="relogio" class="font-titulo text-5xl tabular-nums leading-none tracking-wider sm:text-7xl" aria-label="Hora atual"></div>
     </div>
   </header>
 
-  <main class="flex-1 p-5 flex flex-col">
-    <!-- câmera: fica sempre no mesmo lugar para a foto de evidência funcionar em qualquer passo -->
-    <div id="camBox" class="hidden mx-auto mb-4 relative rounded-2xl overflow-hidden bg-black w-full max-w-md aspect-[4/3]">
-      <video id="video" playsinline muted class="w-full h-full object-cover"></video>
-      <div id="camInfo" class="absolute bottom-0 inset-x-0 bg-black/60 text-creme text-center py-2 text-lg"></div>
+  <main class="flex flex-1 flex-col px-5 py-6 sm:px-8">
+    <!-- câmera: fica sempre no mesmo lugar para a foto de conferência funcionar em qualquer passo -->
+    <div id="camBox" class="relative mx-auto mb-5 hidden aspect-[4/3] w-full max-w-md overflow-hidden rounded-3xl bg-stone-900 shadow-elevado ring-4 ring-white">
+      <video id="video" playsinline muted class="h-full w-full object-cover"></video>
+      <div id="camInfo" class="absolute inset-x-0 bottom-0 bg-black/60 py-2.5 text-center text-lg font-medium text-white" aria-live="polite"></div>
     </div>
-    <div id="tela" class="flex-1"></div>
+    <div id="tela" class="flex flex-1 flex-col justify-center" aria-live="polite"></div>
   </main>
 
-  <footer class="px-5 pb-3 flex justify-between text-xs text-stone-500">
-    <span>Toque no seu nome para registrar o ponto.</span>
-    <button id="sairTablet" class="underline">Sair do tablet</button>
+  <footer class="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-5 pb-4 text-base text-stone-700 sm:px-8">
+    <p id="avisoFoto" class="flex items-center gap-2"></p>
+    <button id="privTablet" class="min-h-[44px] rounded-lg px-2 font-medium text-marca underline">Como usamos seus dados</button>
+    <span class="flex-1"></span>
+    <button id="sairTablet" class="min-h-[44px] rounded-lg px-2 text-sm text-stone-600 underline">Sair do tablet</button>
   </footer>
 
   <script type="module" src="js/quiosque.js"></script>

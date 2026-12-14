@@ -12,18 +12,20 @@ import { LIMIAR, distancia, validoModelo, arred4 } from "./core/facial.js";
 import { listaDoTablet, ultimoEfetivo, avaliarCadastro, carimbo, iniciais, TERMO_TEXTO, TERMO_VERSAO } from "./core/quiosque.js";
 import { esc } from "./core/cadastro.js";
 import { tirarFoto, enviarFoto, fotoConfigurada } from "./foto.js";
+import { icone, ICONE_TIPO, abrirModal, confirmar } from "./ui/ui.js";
+import { EMPRESA } from "./core/empresa.js";
 
 const $ = (id) => document.getElementById(id);
 const tela = $("tela"), video = $("video");
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-const btnG = "rounded-2xl px-6 py-5 text-2xl font-semibold shadow-sm active:scale-[.98] transition disabled:opacity-50";
-const btnMarca = `${btnG} bg-marca text-creme`;
-const btnLinha = `${btnG} bg-white border-2 border-marca text-marca`;
+const btnG = "inline-flex items-center justify-center gap-3 rounded-2xl px-7 min-h-[64px] text-xl font-semibold transition active:scale-[.98] disabled:opacity-50";
+const btnMarca = `${btnG} bg-marca text-white shadow-sm hover:bg-marca-escuro`;
+const btnLinha = `${btnG} bg-white text-stone-800 ring-1 ring-inset ring-stone-300 hover:bg-stone-50`;
 
 const TEMPO_PARADO = 40e3, TEMPO_FIM = 6e3, TEMPO_VERIFICAR = 15e3, TEMPO_CADASTRO = 25e3;
-const FACE_VER = "1.7.15";
-const FACE_URL = `https://cdn.jsdelivr.net/npm/@vladmandic/face-api@${FACE_VER}/dist/face-api.esm.js`;
-const MODELOS = `https://cdn.jsdelivr.net/npm/@vladmandic/face-api@${FACE_VER}/model/`;
+// biblioteca de rosto (@vladmandic/face-api 1.7.15, licença MIT) guardada no próprio site: não depende de outro servidor
+const FACE_URL = new URL("../vendor/face-api/face-api.esm.js", import.meta.url).href;
+const MODELOS = new URL("../vendor/face-api/model/", import.meta.url).href;
 
 let tablet = null;      // perfil da conta do tablet
 let pessoas = [];       // quem aparece na lista
@@ -80,10 +82,14 @@ function mostrarCamera(sim, texto = "") { $("camBox").classList.toggle("hidden",
 function tic() {
   const agora = Date.now();
   $("relogio").textContent = horaLocal(agora);
-  $("data").textContent = new Date(agora).toLocaleDateString("pt-BR", { timeZone: "America/Fortaleza", weekday: "long", day: "2-digit", month: "long" });
+  const dt = new Date(agora).toLocaleDateString("pt-BR", { timeZone: "America/Fortaleza", weekday: "long", day: "2-digit", month: "long" });
+  $("data").textContent = dt.charAt(0).toUpperCase() + dt.slice(1);
   const on = navigator.onLine;
-  $("rede").textContent = on ? "online" : "SEM INTERNET";
-  $("rede").className = `text-xs rounded-full px-2 py-1 ${on ? "bg-green-700/70" : "bg-red-600 font-bold"}`;
+  if ($("rede").dataset.on !== String(on)) {
+    $("rede").dataset.on = String(on);
+    $("rede").innerHTML = `${icone(on ? "wifi" : "semWifi", "w-5 h-5")}<span>${on ? "Online" : "Sem internet"}</span>`;
+    $("rede").className = `hidden sm:flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium ${on ? "bg-white/15 text-white" : "bg-red-600 text-white"}`;
+  }
   if (!naLista && !ocupado && agora - ultimoToque > TEMPO_PARADO) inicio();
 }
 document.addEventListener("pointerdown", () => { ultimoToque = Date.now(); }, true);
@@ -95,13 +101,15 @@ window.addEventListener("offline", () => naLista && desenharLista());
 
 // ---------- telas ----------
 function mostrar(html) { tela.innerHTML = html; }
-function mensagem(titulo, texto = "", botoes = "") {
-  mostrar(`<div class="max-w-xl mx-auto text-center">
-    <h2 class="font-titulo text-5xl text-marca tracking-wide">${titulo}</h2>
+const COR_ICONE = { ok: "bg-green-100 text-green-800", erro: "bg-red-100 text-red-800", alerta: "bg-amber-100 text-amber-900", info: "bg-marca-50 text-marca" };
+function mensagem(titulo, texto = "", botoes = "", ic = "", cor = "info") {
+  mostrar(`<div class="mx-auto w-full max-w-2xl rounded-3xl bg-white p-8 text-center shadow-cartao ring-1 ring-stone-200">
+    ${ic ? `<div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full ${COR_ICONE[cor]}">${icone(ic, "w-8 h-8")}</div>` : ""}
+    <h2 class="text-3xl font-semibold text-stone-900">${titulo}</h2>
     ${texto ? `<p class="mt-3 text-xl text-stone-700">${texto}</p>` : ""}
-    <div class="mt-6 flex flex-wrap gap-3 justify-center">${botoes}</div></div>`);
+    ${botoes ? `<div class="mt-7 flex flex-wrap justify-center gap-3">${botoes}</div>` : ""}</div>`);
 }
-const bVoltar = `<button class="${btnLinha}" data-a="voltar">Voltar</button>`;
+const bVoltar = `<button class="${btnLinha}" data-a="voltar">${icone("esquerda", "w-6 h-6")}Voltar</button>`;
 tela.addEventListener("click", (e) => {
   const b = e.target.closest("[data-a]"); if (!b || b.disabled) return;
   const a = b.dataset.a;
@@ -124,14 +132,15 @@ function inicio() {
 
 function desenharLista() {
   naLista = true;
-  if (!navigator.onLine) return mensagem("Sem internet", "O ponto só pode ser registrado com internet (para valer a hora oficial). Verifique o Wi-Fi.", `<button class="${btnLinha}" data-a="atualizar">Tentar de novo</button>`);
-  if (!pessoas.length) return mensagem("Ninguém cadastrado", "O dono precisa cadastrar os funcionários na tela Usuários.", `<button class="${btnLinha}" data-a="atualizar">Atualizar lista</button>`);
-  mostrar(`<div class="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
-    ${pessoas.map((p) => `<button data-a="pessoa" data-uid="${p.uid}" class="rounded-2xl bg-white border border-creme-escuro shadow-sm p-4 flex flex-col items-center gap-2 active:scale-[.98]">
-      <span class="w-16 h-16 rounded-full bg-marca text-creme flex items-center justify-center font-titulo text-3xl">${esc(iniciais(p.nome))}</span>
-      <span class="text-xl font-semibold text-center leading-tight">${esc(p.nome)}</span></button>`).join("")}
+  if (!navigator.onLine) return mensagem("Sem internet", "O ponto só pode ser registrado com internet (para valer a hora oficial). Verifique o Wi-Fi.", `<button class="${btnLinha}" data-a="atualizar">Tentar de novo</button>`, "semWifi", "erro");
+  if (!pessoas.length) return mensagem("Ninguém cadastrado", "O dono precisa cadastrar os funcionários na tela Usuários.", `<button class="${btnLinha}" data-a="atualizar">Atualizar lista</button>`, "equipe");
+  mostrar(`<h2 class="mb-5 text-center text-2xl font-semibold text-stone-900">Toque no seu nome para registrar o ponto</h2>
+  <div class="mx-auto flex w-full max-w-6xl flex-wrap justify-center gap-4">
+    ${pessoas.map((p) => `<button data-a="pessoa" data-uid="${p.uid}" class="flex min-h-[160px] w-[calc(50%-0.5rem)] flex-col items-center justify-center gap-3 rounded-3xl bg-white p-5 sm:w-52 shadow-cartao ring-1 ring-stone-200 transition hover:ring-2 hover:ring-marca active:scale-[.98]">
+      <span class="flex h-20 w-20 items-center justify-center rounded-full bg-marca font-titulo text-4xl tracking-wide text-white" aria-hidden="true">${esc(iniciais(p.nome))}</span>
+      <span class="text-xl font-semibold leading-tight text-stone-900">${esc(p.nome)}</span></button>`).join("")}
   </div>
-  <div class="text-center mt-6"><button data-a="atualizar" class="text-sm text-marca underline">Atualizar lista</button></div>`);
+  <div class="mt-6 text-center"><button data-a="atualizar" class="inline-flex min-h-[48px] items-center gap-2 rounded-xl px-4 text-base font-medium text-marca hover:bg-marca-50">${icone("atualizar", "w-5 h-5")}Atualizar lista</button></div>`);
 }
 
 async function carregarPessoas() {
@@ -157,23 +166,23 @@ async function escolher(p) {
   if (!p) return;
   const g = ++geracao; naLista = false; ultimoToque = Date.now();
   sess = { pessoa: p, ultimo: null, modelo: null, metodo: null, distancia: null };
-  mensagem(`Olá, ${esc(p.nome.split(" ")[0])}!`, "Um instante…");
+  mensagem(`Olá, ${esc(p.nome.split(" ")[0])}!`, "Um instante…", "", "usuarios");
   try {
     const [bio, ultimo] = await Promise.all([getDoc(doc(db, "biometria", p.uid)), buscarUltimo(p.uid)]);
     if (g !== geracao) return;
     sess.ultimo = ultimo;
     const falta = esperaBatida(ultimo, Date.now());
-    if (falta) return mensagem("Você acabou de registrar", `Último registro: <b>${TIPOS_PONTO[ultimo.tipo]}</b> às ${horaLocal(ultimo.ms)}. Para evitar registro duplicado, aguarde ${falta} segundos.`, bVoltar);
+    if (falta) return mensagem("Você acabou de registrar", `Último registro: <b>${TIPOS_PONTO[ultimo.tipo]}</b> às ${horaLocal(ultimo.ms)}. Para evitar registro duplicado, aguarde ${falta} segundos.`, bVoltar, "relogio", "alerta");
     const d = bio.exists() ? bio.data().descritor : null;
     if (validoModelo(d)) { sess.modelo = d; verificar(); }
     else telaSenha(true);
-  } catch (e) { mensagem("Erro", esc(erroAmigavel(e)), bVoltar); }
+  } catch (e) { mensagem("Erro", esc(erroAmigavel(e)), bVoltar, "erro", "erro"); }
 }
 
 // ---------- 2) reconhecer o rosto ----------
 async function verificar() {
   const g = ++geracao;
-  mensagem("Olhe para a câmera", "", `<button class="${btnLinha}" data-a="senha">Usar senha</button>${bVoltar}`);
+  mensagem("Olhe para a câmera", "Fique de frente, perto e com o rosto iluminado.", `<button class="${btnLinha}" data-a="senha">${icone("chave", "w-6 h-6")}Usar senha</button>${bVoltar}`);
   mostrarCamera(true, "Ligando a câmera…");
   try { await ligarCamera(); } catch { if (g === geracao) { desligarCamera(); telaSenha(false, "Câmera indisponível. Use a sua senha."); } return; }
   let fa;
@@ -195,20 +204,22 @@ async function verificar() {
   if (g !== geracao) return;
   $("camInfo").textContent = melhor === Infinity ? "Nenhum rosto encontrado" : "Rosto não reconhecido";
   mensagem("Não reconheci", "Fique de frente, perto da câmera e com o rosto bem iluminado. Ou use a sua senha.",
-    `<button class="${btnMarca}" data-a="tentar">Tentar de novo</button><button class="${btnLinha}" data-a="senha">Usar senha</button>${bVoltar}`);
+    `<button class="${btnMarca}" data-a="tentar">${icone("atualizar", "w-6 h-6")}Tentar de novo</button><button class="${btnLinha}" data-a="senha">${icone("chave", "w-6 h-6")}Usar senha</button>${bVoltar}`, "rosto", "alerta");
 }
 
 // ---------- 3) senha (alternativa, e obrigatória para cadastrar o rosto) ----------
 function telaSenha(cadastro, aviso = "") {
   ++geracao;
   const p = sess.pessoa;
-  mostrar(`<form id="fSenha" class="max-w-md mx-auto text-center" autocomplete="off">
-    <h2 class="font-titulo text-5xl text-marca tracking-wide">${esc(p.nome.split(" ")[0])}, digite sua senha</h2>
-    ${cadastro ? `<p class="mt-2 text-lg text-stone-700">Você ainda não tem o rosto cadastrado. Depois da senha, vamos te explicar como funciona.</p>` : ""}
-    ${aviso ? `<p class="mt-2 text-lg text-amber-800">${esc(aviso)}</p>` : ""}
-    <input id="senha" type="password" autocomplete="off" class="mt-5 w-full rounded-2xl border-2 border-stone-300 px-4 py-4 text-2xl text-center focus:outline-none focus:border-marca" />
-    <p id="sMsg" class="mt-2 text-lg text-red-700 min-h-[1.75rem]"></p>
-    <div class="mt-3 flex gap-3 justify-center"><button class="${btnMarca}" id="sOk">Confirmar</button><button type="button" class="${btnLinha}" data-a="voltar">Voltar</button></div>
+  mostrar(`<form id="fSenha" class="mx-auto w-full max-w-lg rounded-3xl bg-white p-8 text-center shadow-cartao ring-1 ring-stone-200" autocomplete="off">
+    <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-marca-50 text-marca">${icone("cadeado", "w-8 h-8")}</div>
+    <h2 class="text-3xl font-semibold text-stone-900">${esc(p.nome.split(" ")[0])}, digite sua senha</h2>
+    ${cadastro ? `<p class="mt-2 text-lg text-stone-700">Você ainda não tem o rosto cadastrado. Depois da senha, explicamos como funciona.</p>` : ""}
+    ${aviso ? `<p class="mt-3 rounded-xl bg-amber-50 p-3 text-lg text-amber-950">${esc(aviso)}</p>` : ""}
+    <label for="senha" class="sr-only">Senha</label>
+    <input id="senha" type="password" autocomplete="off" class="mt-6 w-full rounded-2xl border-2 border-stone-300 px-4 py-4 text-center text-2xl tracking-widest focus:border-marca focus:outline-none focus:ring-4 focus:ring-marca/20" />
+    <p id="sMsg" class="mt-2 min-h-[1.75rem] text-lg text-red-700" role="alert"></p>
+    <div class="mt-3 flex flex-wrap justify-center gap-3"><button type="button" class="${btnLinha}" data-a="voltar">${icone("esquerda", "w-6 h-6")}Voltar</button><button class="${btnMarca} min-w-[12rem]" id="sOk">Confirmar</button></div>
   </form>`);
   $("senha").focus();
   $("fSenha").onsubmit = async (ev) => {
@@ -230,21 +241,22 @@ function telaSenha(cadastro, aviso = "") {
 
 // ---------- 4) termo de consentimento ----------
 function telaTermo() {
-  mostrar(`<div class="max-w-2xl mx-auto bg-white rounded-2xl border border-creme-escuro p-6">
-    <h2 class="font-titulo text-4xl text-marca tracking-wide">Ponto pelo rosto: termo de consentimento</h2>
-    <ul class="mt-3 space-y-2 text-lg list-disc pl-5">${TERMO_TEXTO.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
-    <div class="mt-6 flex flex-wrap gap-3 justify-center">
-      <button class="${btnMarca}" data-a="aceito">Aceito e quero cadastrar</button>
+  mostrar(`<div class="mx-auto w-full max-w-3xl rounded-3xl bg-white p-8 shadow-cartao ring-1 ring-stone-200">
+    <div class="flex items-center gap-3"><div class="flex h-12 w-12 items-center justify-center rounded-full bg-marca-50 text-marca">${icone("escudo", "w-7 h-7")}</div>
+      <h2 class="text-2xl font-semibold text-stone-900">Ponto pelo rosto: termo de consentimento</h2></div>
+    <ul class="mt-5 max-h-[45vh] list-disc space-y-2.5 overflow-y-auto pl-6 text-lg text-stone-800">${TERMO_TEXTO.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+    <div class="mt-7 flex flex-wrap justify-center gap-3">
       <button class="${btnLinha}" data-a="recuso">Não aceito (usar só senha)</button>
+      <button class="${btnMarca}" data-a="aceito">${icone("ok", "w-6 h-6")}Aceito e quero cadastrar</button>
     </div></div>`);
 }
 
 // ---------- 5) cadastrar o rosto ----------
 async function cadastrar() {
   const g = ++geracao;
-  mensagem("Cadastro do rosto", "Fique parado, de frente, olhando para a câmera.", bVoltar);
+  mensagem("Cadastro do rosto", "Fique parado, de frente, olhando para a câmera.", bVoltar, "rosto");
   mostrarCamera(true, "Ligando a câmera…");
-  const pular = async (txt) => { await sairPessoa(); sess.metodo = "senha"; mensagem("Cadastro não concluído", esc(txt) + " Você pode registrar agora com a senha.", `<button class="${btnMarca}" data-a="tipoSenha">Continuar</button>`); tela.querySelector("[data-a=tipoSenha]").onclick = () => escolherTipo(); };
+  const pular = async (txt) => { await sairPessoa(); sess.metodo = "senha"; mensagem("Cadastro não concluído", esc(txt) + " Você pode registrar agora com a senha.", `<button class="${btnMarca}" data-a="tipoSenha">Continuar</button>`, "alerta", "alerta"); tela.querySelector("[data-a=tipoSenha]").onclick = () => escolherTipo(); };
   try { await ligarCamera(); } catch { if (g === geracao) { desligarCamera(); pular("Câmera indisponível."); } return; }
   let fa;
   try { $("camInfo").textContent = "Preparando…"; fa = await carregarFace(); } catch { if (g === geracao) pular("Não carregou o reconhecimento facial."); return; }
@@ -261,7 +273,7 @@ async function cadastrar() {
   const res = avaliarCadastro(amostras);
   if (!res.ok) {
     $("camInfo").textContent = "Não deu certo";
-    mostrar(""); mensagem("Vamos tentar de novo?", esc(res.motivo), `<button class="${btnMarca}" data-a="recadastrar">Tentar de novo</button><button class="${btnLinha}" data-a="recuso">Pular (usar senha)</button>`);
+    mensagem("Vamos tentar de novo?", esc(res.motivo), `<button class="${btnLinha}" data-a="recuso">Pular (usar senha)</button><button class="${btnMarca}" data-a="recadastrar">${icone("atualizar", "w-6 h-6")}Tentar de novo</button>`, "rosto", "alerta");
     return;
   }
   $("camInfo").textContent = "Salvando…";
@@ -282,30 +294,33 @@ function escolherTipo(aviso = "") {
   ++geracao;
   const tipos = proximosTipos(sess.ultimo, Date.now());
   const ult = sess.ultimo ? `Último registro: ${TIPOS_PONTO[sess.ultimo.tipo]} em ${diaLocal(sess.ultimo.ms).split("-").reverse().join("/")} às ${horaLocal(sess.ultimo.ms)}` : "Primeiro registro";
-  mostrar(`<div class="max-w-2xl mx-auto text-center">
-    ${aviso ? `<p class="text-lg text-green-800 mb-2">${esc(aviso)}</p>` : ""}
-    <h2 class="font-titulo text-5xl text-marca tracking-wide">${esc(sess.pessoa.nome)}</h2>
-    <p class="text-stone-600">${ult}${sess.metodo === "senha" ? " · <b>registro sem facial</b>" : ""}</p>
-    <div class="mt-6 grid gap-3 ${tipos.length > 1 ? "sm:grid-cols-2" : ""}">
-      ${tipos.map((t, i) => `<button data-a="tipo" data-tipo="${t}" class="${i === 0 ? btnMarca : btnLinha} py-8 text-3xl">${TIPOS_PONTO[t]}</button>`).join("")}
+  mostrar(`<div class="mx-auto w-full max-w-3xl rounded-3xl bg-white p-8 text-center shadow-cartao ring-1 ring-stone-200">
+    ${aviso ? `<p class="mb-4 rounded-xl bg-green-50 p-3 text-lg text-green-900">${esc(aviso)}</p>` : ""}
+    <span class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-marca font-titulo text-4xl tracking-wide text-white" aria-hidden="true">${esc(iniciais(sess.pessoa.nome))}</span>
+    <h2 class="mt-3 text-3xl font-semibold text-stone-900">${esc(sess.pessoa.nome)}</h2>
+    <p class="mt-1 text-lg text-stone-600">${ult}</p>
+    ${sess.metodo === "senha" ? `<p class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-base font-medium text-amber-900 ring-1 ring-amber-200">${icone("chave", "w-4 h-4")}Registro sem facial (senha)</p>` : sess.metodo ? `<p class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1 text-base font-medium text-green-900 ring-1 ring-green-200">${icone("ok", "w-4 h-4")}Rosto reconhecido</p>` : ""}
+    <p class="mt-6 text-lg font-medium text-stone-800">O que você vai registrar?</p>
+    <div class="mt-3 grid gap-3 ${tipos.length > 1 ? "sm:grid-cols-2" : ""}">
+      ${tipos.map((t, i) => `<button data-a="tipo" data-tipo="${t}" class="${i === 0 ? btnMarca : btnLinha} min-h-[96px] text-2xl">${icone(ICONE_TIPO[t], "w-8 h-8")}${TIPOS_PONTO[t]}</button>`).join("")}
     </div>
-    <div class="mt-4">${bVoltar}</div></div>`);
+    <div class="mt-5">${bVoltar}</div></div>`);
 }
 
 // ---------- 7) gravar ----------
 async function registrar(tipo) {
   if (ocupado) return;
-  if (!navigator.onLine) return mensagem("Sem internet", "Não foi possível registrar. Verifique o Wi-Fi e tente de novo.", bVoltar);
+  if (!navigator.onLine) return mensagem("Sem internet", "Não foi possível registrar. Verifique o Wi-Fi e tente de novo.", bVoltar, "semWifi", "erro");
   ocupado = true;
   tela.querySelectorAll("button").forEach((b) => (b.disabled = true));
   const p = sess.pessoa, agora = Date.now();
-  mensagem("Registrando…", `${TIPOS_PONTO[tipo]}`);
+  mensagem("Registrando…", `${TIPOS_PONTO[tipo]}`, "", "relogio");
   // foto de evidência (não trava o ponto se falhar)
   let foto = null, fotoErro = fotoConfigurada() ? null : "nao_configurado";
   if (fotoConfigurada()) {
     try {
       if (!stream) { mostrarCamera(true, "Foto de conferência…"); await ligarCamera(); await espera(700); }
-      mensagem("Registrando…", `${TIPOS_PONTO[tipo]} · enviando a foto de conferência…`);
+      mensagem("Registrando…", `${TIPOS_PONTO[tipo]} · enviando a foto de conferência…`, "", "camera");
       const base64 = tirarFoto(video, carimbo(p.nome, tipo, agora));
       const r = await enviarFoto({ idToken: await auth.currentUser.getIdToken(), base64, nome: p.nome, tipo, dia: diaLocal(agora), hora: horaLocal(agora, true) });
       if (r?.ok) foto = r.url; else { fotoErro = [r?.erro || "desconhecido", r?.recebido, r?.detalhe].filter(Boolean).join(" "); console.warn("foto não enviada", r); }
@@ -318,14 +333,27 @@ async function registrar(tipo) {
       foto, semFoto: !foto, ...(fotoErro ? { fotoErro: String(fotoErro).slice(0, 200) } : {}), por: p.uid, porNome: p.nome, quiosque: tablet.uid,
     });
     desligarCamera();
-    mensagem("✅ Registrado!", `<b>${esc(p.nome)}</b><br>${TIPOS_PONTO[tipo]} às <b>${horaLocal(Date.now())}</b>${sess.metodo === "senha" ? "<br><span class='text-base text-stone-500'>(registro sem facial)</span>" : ""}${foto ? "" : `<br><span class='text-base text-red-700'>(sem foto de conferência: ${esc(motivoFoto(fotoErro))})</span>`}<br><span class='text-sm text-stone-500'>Comprovante: código ${ref.id.slice(0, 8)} · veja em “Meu ponto” no celular</span>`);
+    mostrar(`<div class="mx-auto w-full max-w-2xl overflow-hidden rounded-3xl bg-white text-center shadow-cartao ring-1 ring-stone-200">
+      <div class="p-8">
+        <div class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-green-100 text-green-800">${icone("ok", "w-11 h-11")}</div>
+        <h2 class="mt-4 text-3xl font-semibold text-stone-900">Registrado!</h2>
+        <p class="mt-1 text-2xl text-stone-800">${esc(p.nome)}</p>
+        <p class="mt-3 text-xl text-stone-700">${TIPOS_PONTO[tipo]} às</p>
+        <p class="font-titulo text-7xl leading-none tracking-wide text-marca tabular-nums">${horaLocal(Date.now())}</p>
+        ${sess.metodo === "senha" ? '<p class="mt-3 text-base text-stone-600">Registro sem facial (senha)</p>' : ""}
+        ${foto ? "" : `<p class="mt-3 rounded-xl bg-red-50 p-2 text-base text-red-800">Sem foto de conferência: ${esc(motivoFoto(fotoErro))}</p>`}
+        <p class="mt-4 text-base text-stone-600">Comprovante: código <b class="font-mono">${ref.id.slice(0, 8)}</b> · veja em “Meu ponto” no celular</p>
+      </div>
+      <div class="h-2 bg-stone-100"><div class="h-2 bg-green-600" style="width:100%;transition:width ${TEMPO_FIM}ms linear" id="barraFim"></div></div>
+    </div>`);
+    requestAnimationFrame(() => requestAnimationFrame(() => { const bf = document.getElementById("barraFim"); if (bf) bf.style.width = "0%"; }));
     const g = geracao;
     setTimeout(() => { if (g === geracao) inicio(); }, TEMPO_FIM);
     ocupado = false;
   } catch (e) {
     ocupado = false;
     const txt = e?.code?.includes("permission-denied") ? "O registro foi recusado pelo sistema. Avise o dono (confira se as regras do Firestore foram publicadas)." : erroAmigavel(e);
-    mensagem("Não registrado", esc(txt), `<button class="${btnMarca}" data-a="tipo" data-tipo="${tipo}">Tentar de novo</button>${bVoltar}`);
+    mensagem("Não registrado", esc(txt), `${bVoltar}<button class="${btnMarca}" data-a="tipo" data-tipo="${tipo}">Tentar de novo</button>`, "erro", "erro");
   }
 }
 
@@ -345,7 +373,16 @@ function motivoFoto(e = "") {
 }
 
 // ---------- início ----------
-$("sairTablet").onclick = async () => { if (confirm("Sair da conta do tablet? Vai precisar da senha do tablet para entrar de novo.")) { inicio(); await sair(); location.replace("index.html"); } };
+$("sairTablet").onclick = async () => {
+  if (await confirmar({ titulo: "Sair da conta do tablet?", texto: "Vai precisar da senha do tablet para entrar de novo.", ok: "Sair", perigo: true })) { inicio(); await sair(); location.replace("index.html"); }
+};
+$("avisoFoto").innerHTML = `${icone("camera", "w-5 h-5")}<span>Este tablet tira uma <b>foto de conferência</b> a cada registro, para todos.</span>`;
+$("privTablet").onclick = () => abrirModal({
+  titulo: "Como usamos seus dados", subtitulo: `${EMPRESA.razao} · CNPJ ${EMPRESA.cnpj}`,
+  corpo: `<ul class="list-disc space-y-2 pl-5 text-base text-stone-800">${TERMO_TEXTO.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+    <p class="text-sm text-stone-600">O aviso completo está em “Aviso de privacidade”, na tela de entrada do sistema.</p>`,
+  acoes: [{ valor: "cancelar", texto: "Entendi", classe: "btn-primario" }],
+});
 
 (async function iniciar() {
   if (!configurado) return location.replace("index.html");

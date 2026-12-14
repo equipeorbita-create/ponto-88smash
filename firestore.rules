@@ -152,7 +152,8 @@ service cloud.firestore {
       allow read: if (ativo() && request.auth.uid == uid) || ehQuiosque(); // o tablet lê para reconhecer o rosto
       allow create, update: if batePonto() && request.auth.uid == uid
         && request.resource.data.descritor is list && request.resource.data.descritor.size() == 128;
-      allow delete: if ehAdmin();
+      // o dono apaga (redefinir/desligamento) e a própria pessoa também pode apagar (revogar o consentimento, LGPD)
+      allow delete: if ehAdmin() || (batePonto() && request.auth.uid == uid);
     }
 
     // ---------- termo de consentimento (LGPD) ----------
@@ -163,6 +164,10 @@ service cloud.firestore {
         && request.resource.data.versao is string && request.resource.data.em == request.time;
       allow update: if ehAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cadastrada', 'resetadoPor', 'resetadoEm']);
+      // a própria pessoa revoga o cadastro facial pelo celular
+      allow update: if batePonto() && request.auth.uid == uid
+        && request.resource.data.cadastrada == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cadastrada', 'revogadoEm']);
       allow delete: if false;
     }
   }

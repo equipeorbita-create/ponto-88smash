@@ -57,3 +57,26 @@ function autorizar() {
   UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true });
   Logger.log('OK! Pasta encontrada: ' + pasta.getName() + ' | TABLET_UID: ' + prop('TABLET_UID') + ' | API_KEY definida: ' + !!prop('API_KEY'));
 }
+
+// ---------- prazo de guarda (LGPD) ----------
+// As fotos são guardadas por 5 anos (prazo trabalhista, CF art. 7º, XXIX) e depois vão para a lixeira do Drive
+// (que apaga de vez em 30 dias). Rode instalarLimpezaMensal() UMA vez para agendar a limpeza todo dia 1º.
+var ANOS_GUARDA = 5;
+
+function limparFotosAntigas() {
+  var raiz = DriveApp.getFolderById(prop('PASTA_ID'));
+  var hoje = new Date(), limite = (hoje.getFullYear() - ANOS_GUARDA) * 12 + hoje.getMonth(); // meses
+  var it = raiz.getFolders(), apagadas = [];
+  while (it.hasNext()) {
+    var p = it.next(), m = /^(\d{4})-(\d{2})$/.exec(p.getName());
+    if (!m) continue;
+    if (Number(m[1]) * 12 + Number(m[2]) - 1 < limite) { p.setTrashed(true); apagadas.push(p.getName()); }
+  }
+  Logger.log(apagadas.length ? 'Pastas enviadas para a lixeira: ' + apagadas.join(', ') : 'Nenhuma pasta com mais de ' + ANOS_GUARDA + ' anos.');
+}
+
+function instalarLimpezaMensal() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'limparFotosAntigas') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('limparFotosAntigas').timeBased().onMonthDay(1).atHour(4).create();
+  Logger.log('OK! Limpeza agendada para todo dia 1º, às 4h.');
+}

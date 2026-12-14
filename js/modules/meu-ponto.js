@@ -1,41 +1,36 @@
-// Tela "Meu ponto" (funcionário e gerente): bater ponto pelo celular, pedir ajuste ("esqueci de bater"),
-// ver os pedidos e o histórico do mês (com as edições dos donos).
-import { collection, query, where, orderBy, limit, getDocs, getDoc, doc, addDoc, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+// Tela "Meu ponto" (funcionário e gerente). O ponto do dia a dia é batido no TABLET da loja;
+// aqui a pessoa pode registrar pelo celular (se os donos permitirem), pedir ajuste, ver o histórico,
+// os comprovantes e cuidar da própria privacidade (termo e cadastro facial).
+import { collection, query, where, orderBy, limit, getDocs, getDoc, doc, addDoc, updateDoc, deleteDoc, setDoc, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { db, erroAmigavel } from "../firebase.js";
-import { TIPOS_PONTO, proximosTipos, esperaBatida, situacao, horaLocal, diaLocal, fmtHoras } from "../core/ponto.js";
-import { ACOES_EDICAO } from "../core/ponto-edicao.js";
-import { TIPOS_FOLGA, fmtMin } from "../core/escala.js";
-import { ultimoEfetivo } from "../core/quiosque.js";
-import { mesesDisponiveis, nomeMes, janelaMes, montarMes, validarAjuste, STATUS_DIA, STATUS_AJUSTE, MAX_DIAS_AJUSTE } from "../core/historico.js";
-import { esc } from "../core/cadastro.js";
-import { NOMES_DIAS, diaSemana } from "../core/rotinas.js";
+import { TIPOS_PONTO, proximosTipos, esperaBatida, situacao, horaLocal, diaLocal } from "../core/ponto.js";
+import { ultimoEfetivo, TERMO_VERSAO, TERMO_TEXTO } from "../core/quiosque.js";
+import { mesesDisponiveis, nomeMes, janelaMes, montarMes, validarAjuste, STATUS_AJUSTE, MAX_DIAS_AJUSTE } from "../core/historico.js";
 import { analisarLegal, feriadosDoMes, textoComprovante } from "../core/legal.js";
+import { esc } from "../core/cadastro.js";
 import { carregarEmpresa } from "./dados-equipe.js";
+import { icone, ICONE_TIPO, toast, abrirModal, confirmar, esqueleto, vazio, erroBloco, ativarTeclado } from "../ui/ui.js";
+import { listaDias, kpisMes } from "../ui/dias.js";
 
-const btn = "rounded-xl px-4 py-3 font-semibold disabled:opacity-50";
-const btnMarca = `${btn} bg-marca text-creme hover:bg-marca-escuro`;
-const btnLinha = `${btn} border-2 border-marca text-marca bg-white`;
-const campo = "mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-marca";
-const card = (html, extra = "") => `<section class="bg-white rounded-2xl border border-creme-escuro shadow-sm p-4 ${extra}">${html}</section>`;
 const ms = (t) => (t?.toMillis ? t.toMillis() : null);
-const dataBR = (dia) => dia.split("-").reverse().join("/");
-const SIT = { fora: "Fora do turno", trabalhando: "Trabalhando", intervalo: "Em intervalo", esquecido: "Turno anterior sem saída" };
-const COR_STATUS = { ok: "text-green-700", atraso: "text-amber-700", falta: "text-red-700", nao_chegou: "text-red-700", folga: "text-sky-700" };
+const dataBR = (d) => d.split("-").reverse().join("/");
+const SIT = { fora: ["Fora do turno", "selo-neutro"], trabalhando: ["Trabalhando", "selo-ok"], intervalo: ["Em intervalo", "selo-info"], esquecido: ["Turno anterior sem saída", "selo-alerta"] };
+const SELO_AJ = { pendente: "selo-alerta", aprovado: "selo-ok", recusado: "selo-erro" };
 
-let raiz, eu, ultimo = null, ajustes = [], empresa = null, regsDoMes = [];
+let raiz, eu, empresa = null, regsDoMes = [], mesAtualSel = null;
 
 export async function montar(el, perfil) {
   raiz = el; eu = perfil;
-  raiz.innerHTML = `
-    <div class="space-y-4">
-      <div id="agora"></div>
-      <div id="ajuste"></div>
-      <div id="historico"></div>
-    </div>
-    <dialog id="dlgC" class="rounded-2xl p-0 w-[min(28rem,95vw)] backdrop:bg-black/40"></dialog>`;
+  mesAtualSel = mesesDisponiveis(Date.now())[0];
+  raiz.innerHTML = `<div class="space-y-4">
+      <div id="agora">${esqueleto(1, "h-40")}</div>
+      <div id="privacidade"></div>
+      <div id="ajuste">${esqueleto(1, "h-20")}</div>
+      <div id="historico">${esqueleto(1, "h-64")}</div>
+    </div>`;
   empresa = await carregarEmpresa().catch(() => ({ feriados: [] }));
-  await Promise.all([desenharAgora(), desenharAjuste()]);
-  desenharHistorico(mesesDisponiveis(Date.now())[0]);
+  await Promise.all([desenharAgora(), desenharAjustes(), desenharPrivacidade()]);
+  desenharHistorico(mesAtualSel);
 }
 
 // ---------- registrar agora ----------
@@ -49,113 +44,138 @@ async function buscarUltimo() {
   return ultimoEfetivo(regs, eds);
 }
 
-async function desenharAgora(aviso = "") {
+async function desenharAgora() {
   const box = raiz.querySelector("#agora");
-  box.innerHTML = card("Carregando…");
   try {
-    const [u, cfg] = await Promise.all([buscarUltimo(), getDoc(doc(db, "config", "ponto"))]);
-    ultimo = u;
+    const [ultimo, cfg] = await Promise.all([buscarUltimo(), getDoc(doc(db, "config", "ponto"))]);
     const permitido = !cfg.exists() || cfg.data().permitirCelular !== false;
-    const agora = Date.now(), sit = situacao(ultimo, agora), falta = esperaBatida(ultimo, agora);
-    const tipos = proximosTipos(ultimo, agora);
-    const ult = ultimo ? `Último: <b>${TIPOS_PONTO[ultimo.tipo]}</b> em ${dataBR(diaLocal(ultimo.ms))} às ${horaLocal(ultimo.ms)}` : "Nenhum registro ainda.";
+    const agora = Date.now(), sit = situacao(ultimo, agora), falta = esperaBatida(ultimo, agora), tipos = proximosTipos(ultimo, agora);
+    const ult = ultimo ? `Último registro: <b>${TIPOS_PONTO[ultimo.tipo]}</b> em ${dataBR(diaLocal(ultimo.ms))} às <b>${horaLocal(ultimo.ms)}</b>` : "Você ainda não tem registros.";
     let acoes;
-    if (!permitido) acoes = `<p class="mt-3 rounded-lg bg-creme-claro p-3 text-stone-700">O ponto pelo celular está <b>bloqueado</b> pelos donos. Registre no tablet da loja.</p>`;
-    else if (falta) acoes = `<p class="mt-3 rounded-lg bg-creme-claro p-3 text-stone-700">Você acabou de registrar. Para evitar duplicado, aguarde ${falta} segundos. <button id="recarregar" class="underline text-marca">Atualizar</button></p>`;
-    else acoes = `<div class="mt-4 grid gap-2 ${tipos.length > 1 ? "sm:grid-cols-2" : ""}">${tipos.map((t, i) => `<button data-tipo="${t}" class="${i === 0 ? btnMarca : btnLinha} py-4 text-lg">${TIPOS_PONTO[t]}</button>`).join("")}</div>`;
-    box.innerHTML = card(`
-      <div class="flex items-center gap-2 flex-wrap">
-        <h2 class="font-titulo text-3xl text-marca tracking-wide flex-1">Registrar ponto</h2>
-        <span class="text-xs rounded-full px-2 py-1 ${sit === "fora" ? "bg-stone-200" : sit === "esquecido" ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"}">${SIT[sit]}</span>
-      </div>
-      <p class="text-sm text-stone-600 mt-1">${ult}</p>
-      ${aviso ? `<p class="mt-2 text-green-700 font-medium">${aviso}</p>` : ""}
+    if (!permitido) acoes = `<div class="aviso-neutro mt-4">${icone("cadeado")}<div>O ponto pelo celular está <b>desligado</b> pelos donos. Registre no <b>tablet da loja</b>.</div></div>`;
+    else if (falta) acoes = `<div class="aviso-info mt-4">${icone("relogio")}<div class="flex-1">Você acabou de registrar. Para evitar duplicado, aguarde <b>${falta} s</b>.</div><button id="recarregar" class="btn-secundario btn-pequeno">Atualizar</button></div>`;
+    else acoes = `<div class="mt-4 grid gap-2 ${tipos.length > 1 ? "sm:grid-cols-2" : ""}">${tipos.map((t, i) => `<button data-tipo="${t}" class="${i === 0 ? "btn-primario" : "btn-secundario"} min-h-[56px] text-base">${icone(ICONE_TIPO[t])}${TIPOS_PONTO[t]}</button>`).join("")}</div>`;
+    box.innerHTML = `<section class="cartao" aria-labelledby="t-registrar"><div class="cartao-corpo">
+      <div class="flex flex-wrap items-center gap-2"><h2 id="t-registrar" class="titulo-secao flex-1">Registrar ponto</h2><span class="${SIT[sit][1]}">${SIT[sit][0]}</span></div>
+      <p class="mt-1 text-sm text-stone-600">${ult}</p>
       ${acoes}
-      <p id="rMsg" class="mt-2 text-sm text-red-700 min-h-[1.25rem]"></p>`);
+      <p class="mt-3 flex items-center gap-1.5 text-xs text-stone-600">${icone("info", "w-4 h-4")}O ponto do dia a dia é batido no tablet da loja.${permitido ? " Use o celular só quando precisar." : ""}</p>
+    </div></section>`;
     box.querySelector("#recarregar")?.addEventListener("click", () => desenharAgora());
-    box.querySelectorAll("[data-tipo]").forEach((b) => (b.onclick = () => registrar(b.dataset.tipo)));
-  } catch (e) { box.innerHTML = card(`<p class="text-red-700">${esc(erroAmigavel(e))}</p>`); }
+    box.querySelectorAll("[data-tipo]").forEach((b) => (b.onclick = () => registrar(b.dataset.tipo, b)));
+  } catch (e) { box.innerHTML = erroBloco(erroAmigavel(e)); }
 }
 
-async function registrar(tipo) {
-  const box = raiz.querySelector("#agora");
-  if (!navigator.onLine) { box.querySelector("#rMsg").textContent = "Sem internet. O ponto só é registrado com internet."; return; }
-  if (!confirm(`Registrar ${TIPOS_PONTO[tipo].toUpperCase()} agora?`)) return;
-  box.querySelectorAll("button").forEach((b) => (b.disabled = true));
+async function registrar(tipo, botao) {
+  if (!navigator.onLine) return toast("Sem internet. O ponto só é registrado com internet.", "erro");
+  if (!(await confirmar({ titulo: `Registrar ${TIPOS_PONTO[tipo].toLowerCase()}?`, texto: `Horário: agora (${horaLocal(Date.now())}). A hora oficial é a do servidor.`, ok: "Registrar" }))) return;
+  botao.disabled = true;
   try {
     const ref = await addDoc(collection(db, "ponto", eu.uid, "registros"), {
-      tipo, em: serverTimestamp(), origem: "ponto", metodo: "celular", verificacao: "login",
-      por: eu.uid, porNome: eu.nome, semFoto: true,
+      tipo, em: serverTimestamp(), origem: "ponto", metodo: "celular", verificacao: "login", por: eu.uid, porNome: eu.nome, semFoto: true,
     });
-    await desenharAgora(`✅ Registrado: ${TIPOS_PONTO[tipo]} às ${horaLocal(Date.now())}. Comprovante no histórico abaixo (código ${ref.id.slice(0, 8)}).`);
-    desenharHistorico(raiz.querySelector("#mes")?.value || mesesDisponiveis(Date.now())[0]);
+    toast(`${TIPOS_PONTO[tipo]} registrada às ${horaLocal(Date.now())}. Comprovante: ${ref.id.slice(0, 8)}`);
+    await desenharAgora();
+    desenharHistorico(mesAtualSel);
   } catch (e) {
-    const t = e?.code?.includes("permission-denied") ? "Registro recusado. O ponto pelo celular pode ter sido bloqueado agora pelos donos: atualize a página." : erroAmigavel(e);
-    box.querySelector("#rMsg").textContent = t;
-    box.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    botao.disabled = false;
+    toast(e?.code?.includes("permission-denied") ? "Registro recusado: o ponto pelo celular pode ter sido desligado. Atualize a página." : erroAmigavel(e), "erro", 6000);
   }
 }
 
+// ---------- privacidade (LGPD) ----------
+async function desenharPrivacidade() {
+  const box = raiz.querySelector("#privacidade");
+  try {
+    const [bio, cons] = await Promise.all([getDoc(doc(db, "biometria", eu.uid)), getDoc(doc(db, "consentimentos", eu.uid))]);
+    const temRosto = bio.exists(), c = cons.exists() ? cons.data() : null;
+    const termoAntigo = temRosto && c && c.versao !== TERMO_VERSAO;
+    box.innerHTML = `<section class="cartao" aria-labelledby="t-priv"><div class="cartao-corpo flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div class="flex min-w-0 flex-1 items-start gap-3">
+        <div class="rounded-lg bg-stone-100 p-2 text-stone-700">${icone("escudo")}</div>
+        <div class="min-w-0">
+          <h2 id="t-priv" class="font-semibold">Privacidade</h2>
+          <p class="text-sm text-stone-600">Cadastro facial: ${temRosto ? '<b class="text-green-800">ativo</b>' : "<b>não cadastrado</b> (você usa senha no tablet)"}</p>
+          <a href="privacidade.html" class="text-sm font-medium text-marca underline">Aviso de privacidade</a>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        ${termoAntigo ? '<button id="verTermo" class="btn-primario btn-pequeno flex-1 sm:flex-none">Ler termo atualizado</button>' : ""}
+        ${temRosto ? '<button id="revogar" class="btn-perigo btn-pequeno flex-1 sm:flex-none">Revogar cadastro facial</button>' : ""}
+      </div>
+    </div>${termoAntigo ? `<div class="px-4 pb-4 sm:px-5"><div class="aviso-info">${icone("info")}<div>Atualizamos o termo do ponto pelo rosto com mais informações (empresa, contato, prazo de guarda). Leia e confirme, ou revogue se preferir usar só a senha.</div></div></div>` : ""}</section>`;
+    box.querySelector("#verTermo")?.addEventListener("click", () => abrirModal({
+      titulo: "Termo do ponto pelo rosto (atualizado)",
+      corpo: `<ul class="list-disc space-y-2 pl-5 text-sm text-stone-800">${TERMO_TEXTO.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`,
+      acoes: [{ valor: "cancelar", texto: "Agora não" }, { valor: "ok", texto: "Li e concordo", classe: "btn-primario" }],
+      aoEnviar: async () => {
+        await setDoc(doc(db, "consentimentos", eu.uid), { aceito: true, cadastrada: true, versao: TERMO_VERSAO, metodo: "celular", nome: eu.nome, em: serverTimestamp() }, { merge: true });
+        toast("Obrigado! Termo confirmado."); desenharPrivacidade();
+      },
+    }));
+    box.querySelector("#revogar")?.addEventListener("click", async () => {
+      if (!(await confirmar({ titulo: "Revogar o cadastro facial?", texto: "O código do seu rosto será apagado agora. No tablet, você passa a usar a sua senha. Os seus registros de ponto continuam guardados (a empresa é obrigada por lei).", ok: "Revogar e apagar", perigo: true }))) return;
+      try {
+        await deleteDoc(doc(db, "biometria", eu.uid));
+        await updateDoc(doc(db, "consentimentos", eu.uid), { cadastrada: false, revogadoEm: serverTimestamp() }).catch(() => {});
+        toast("Cadastro facial apagado."); desenharPrivacidade();
+      } catch (e) { toast(erroAmigavel(e), "erro", 6000); }
+    });
+  } catch (e) { box.innerHTML = ""; console.warn(e); }
+}
+
 // ---------- pedir ajuste ----------
-async function desenharAjuste(aviso = "") {
+let ajustes = [];
+async function desenharAjustes() {
   const box = raiz.querySelector("#ajuste");
   try {
     const s = await getDocs(query(collection(db, "ajustes_ponto"), where("uid", "==", eu.uid)));
     ajustes = s.docs.map((d) => ({ id: d.id, ...d.data(), ms: ms(d.data().em), criadoMs: ms(d.data().criadoEm) || Date.now() })).sort((a, b) => b.criadoMs - a.criadoMs);
-  } catch (e) { box.innerHTML = card(`<p class="text-red-700">${esc(erroAmigavel(e))}</p>`); return; }
+  } catch (e) { box.innerHTML = erroBloco(erroAmigavel(e)); return; }
+  const lista = ajustes.slice(0, 8).map((a) => `<li class="flex items-start gap-3 py-2.5">
+      <span class="${SELO_AJ[a.status] || "selo-neutro"} mt-0.5">${STATUS_AJUSTE[a.status] || a.status}</span>
+      <div class="min-w-0 text-sm"><div><b>${TIPOS_PONTO[a.tipo] || a.tipo}</b> em ${a.ms ? `${dataBR(diaLocal(a.ms))} às ${horaLocal(a.ms)}` : "?"}</div>
+      <div class="text-stone-600">“${esc(a.justificativa)}”${a.decididoPorNome ? ` · decidido por ${esc(a.decididoPorNome)}` : ""}</div></div></li>`).join("");
+  box.innerHTML = `<section class="cartao" aria-labelledby="t-ajuste"><div class="cartao-corpo">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div class="min-w-0 flex-1"><h2 id="t-ajuste" class="titulo-secao">Esqueci de bater</h2><p class="subtitulo">Peça aos donos para lançar um registro que faltou (até ${MAX_DIAS_AJUSTE} dias atrás).</p></div>
+      <button id="pedir" class="btn-secundario">${icone("mais", "w-4 h-4")}Pedir ajuste</button>
+    </div>
+    ${ajustes.length ? `<h3 class="mt-4 text-sm font-semibold text-stone-800">Meus pedidos</h3><ul class="divide-y divide-stone-100">${lista}</ul>` : ""}
+  </div></section>`;
+  box.querySelector("#pedir").onclick = formAjuste;
+}
+
+function formAjuste() {
   const hoje = diaLocal(Date.now());
-  const lista = ajustes.slice(0, 10).map((a) => `
-    <li class="py-2 flex gap-2 items-start">
-      <span class="text-xs rounded-full px-2 py-0.5 whitespace-nowrap ${a.status === "aprovado" ? "bg-green-100 text-green-800" : a.status === "recusado" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}">${STATUS_AJUSTE[a.status] || a.status}</span>
-      <span class="text-sm"><b>${TIPOS_PONTO[a.tipo] || a.tipo}</b> em ${a.ms ? `${dataBR(diaLocal(a.ms))} às ${horaLocal(a.ms)}` : "?"}<br><span class="text-stone-500">“${esc(a.justificativa)}”${a.decididoPorNome ? ` · decidido por ${esc(a.decididoPorNome)}` : ""}</span></span>
-    </li>`).join("");
-  box.innerHTML = card(`
-    <details ${aviso ? "open" : ""}>
-      <summary class="cursor-pointer font-titulo text-2xl text-marca tracking-wide">Esqueci de bater (pedir ajuste)</summary>
-      <form id="fAjuste" class="mt-3 grid gap-3 sm:grid-cols-2">
-        <label class="text-sm font-medium">O que faltou
-          <select name="tipo" class="${campo}"><option value="">Escolha…</option>${Object.entries(TIPOS_PONTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
-        <div class="grid grid-cols-2 gap-2">
-          <label class="text-sm font-medium">Dia<input name="dia" type="date" max="${hoje}" value="${hoje}" class="${campo}"></label>
-          <label class="text-sm font-medium">Hora<input name="hora" type="time" class="${campo}"></label>
-        </div>
-        <label class="text-sm font-medium sm:col-span-2">Motivo<input name="justificativa" maxlength="200" placeholder="Ex.: esqueci de bater a saída" class="${campo}"></label>
-        <div class="sm:col-span-2 flex items-center gap-3 flex-wrap">
-          <button class="${btnMarca}">Enviar pedido</button>
-          <span class="text-xs text-stone-500">Um dono vai aprovar ou recusar. Até ${MAX_DIAS_AJUSTE} dias atrás.</span>
-        </div>
-        <p id="aMsg" class="sm:col-span-2 text-sm min-h-[1.25rem] ${aviso ? "text-green-700" : "text-red-700"}">${aviso}</p>
-      </form>
-      ${ajustes.length ? `<h3 class="mt-4 font-semibold">Meus pedidos</h3><ul class="divide-y divide-stone-200">${lista}</ul>` : ""}
-    </details>`);
-  box.querySelector("#fAjuste").onsubmit = async (ev) => {
-    ev.preventDefault();
-    const f = Object.fromEntries(new FormData(ev.target)), msg = box.querySelector("#aMsg");
-    const v = validarAjuste(f, Date.now(), ajustes);
-    msg.className = "sm:col-span-2 text-sm min-h-[1.25rem] text-red-700";
-    if (v.erro) { msg.textContent = v.erro; return; }
-    ev.target.querySelector("button").disabled = true; msg.textContent = "Enviando…";
-    try {
-      await addDoc(collection(db, "ajustes_ponto"), {
-        uid: eu.uid, nome: eu.nome, tipo: f.tipo, dia: f.dia, em: Timestamp.fromMillis(v.ms),
-        justificativa: v.justificativa, status: "pendente", criadoEm: serverTimestamp(),
-      });
-      await desenharAjuste("✅ Pedido enviado. Aguarde a decisão do dono.");
-    } catch (e) { msg.textContent = erroAmigavel(e); ev.target.querySelector("button").disabled = false; }
-  };
+  abrirModal({
+    titulo: "Pedir ajuste de ponto", subtitulo: "Um dono vai aprovar ou recusar.",
+    corpo: `<label class="rotulo">O que faltou<select name="tipo" class="campo" required><option value="">Escolha…</option>${Object.entries(TIPOS_PONTO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+      <div class="grid grid-cols-2 gap-3"><label class="rotulo">Dia<input name="dia" type="date" max="${hoje}" value="${hoje}" class="campo" required></label>
+      <label class="rotulo">Hora<input name="hora" type="time" class="campo" required></label></div>
+      <label class="rotulo">Motivo<input name="justificativa" maxlength="200" class="campo" placeholder="Ex.: esqueci de bater a saída" required></label>`,
+    acoes: [{ valor: "cancelar", texto: "Cancelar" }, { valor: "ok", texto: "Enviar pedido", classe: "btn-primario" }],
+    aoEnviar: async (form) => {
+      const f = Object.fromEntries(new FormData(form));
+      const v = validarAjuste(f, Date.now(), ajustes);
+      if (v.erro) return v.erro;
+      await addDoc(collection(db, "ajustes_ponto"), { uid: eu.uid, nome: eu.nome, tipo: f.tipo, dia: f.dia, em: Timestamp.fromMillis(v.ms), justificativa: v.justificativa, status: "pendente", criadoEm: serverTimestamp() });
+      toast("Pedido enviado. Aguarde a decisão do dono.");
+      desenharAjustes();
+    },
+  });
 }
 
 // ---------- histórico do mês ----------
 async function desenharHistorico(mes) {
+  mesAtualSel = mes;
   const box = raiz.querySelector("#historico");
   const opcoes = mesesDisponiveis(Date.now()).map((m) => `<option value="${m}" ${m === mes ? "selected" : ""}>${nomeMes(m)}</option>`).join("");
-  box.innerHTML = card(`
-    <div class="flex items-center gap-2 flex-wrap">
-      <h2 class="font-titulo text-3xl text-marca tracking-wide flex-1">Meu histórico</h2>
-      <select id="mes" class="rounded-lg border border-stone-300 px-3 py-2">${opcoes}</select>
-    </div>
-    <div id="hConteudo" class="mt-3">Carregando…</div>`);
-  box.querySelector("#mes").onchange = (e) => desenharHistorico(e.target.value);
+  box.innerHTML = `<section class="cartao" aria-labelledby="t-hist">
+    <div class="cartao-cabeca"><h2 id="t-hist" class="titulo-secao flex-1">Meu histórico</h2>
+      <label class="sr-only" for="mesHist">Mês</label><select id="mesHist" class="seletor">${opcoes}</select></div>
+    <div id="hConteudo" class="cartao-corpo">${esqueleto(4)}</div></section>`;
+  box.querySelector("#mesHist").onchange = (e) => desenharHistorico(e.target.value);
   const alvo = box.querySelector("#hConteudo");
   try {
     const { ini, fim } = janelaMes(mes);
@@ -165,78 +185,34 @@ async function desenharHistorico(mes) {
       getDocs(query(collection(db, "folgas"), where("uid", "==", eu.uid))),
       getDoc(doc(db, "funcionarios", eu.uid)),
     ]);
+    if (mesAtualSel !== mes) return;
     const registros = rs.docs.map((d) => { const x = d.data(); return { id: d.id, tipo: x.tipo, ms: ms(x.em), origem: x.origem, metodo: x.metodo }; });
     const edicoes = es.docs.map((d) => { const x = d.data(); return { id: d.id, acao: x.acao, registroId: x.registroId, tipo: x.tipo, emNovo: ms(x.emNovo), motivo: x.motivo, porNome: x.porNome, ms: ms(x.em) || 0 }; });
-    const folgas = fs.docs.map((d) => d.data());
-    const ficha = fi.exists() ? fi.data() : {};
-    if (box.querySelector("#mes").value !== mes) return; // trocou de mês no meio
-    const r = analisarLegal(montarMes({ registros, edicoes, folgas, ficha, mes, agoraMs: Date.now() }), feriadosDoMes(mes, empresa?.feriados));
+    const r = analisarLegal(montarMes({ registros, edicoes, folgas: fs.docs.map((d) => d.data()), ficha: fi.exists() ? fi.data() : {}, mes, agoraMs: Date.now() }), feriadosDoMes(mes, empresa?.feriados));
     regsDoMes = r.dias.flatMap((d) => d.turnos.flatMap((t) => t.regs));
-    alvo.innerHTML = resumo(r) + tabela(r);
-    alvo.querySelectorAll("[data-comp]").forEach((b) => (b.onclick = () => comprovante(regsDoMes.find((x) => x.id === b.dataset.comp))));
-  } catch (e) { alvo.innerHTML = `<p class="text-red-700">${esc(erroAmigavel(e))}</p>`; }
+    const lista = listaDias(r, { comprovante: true });
+    alvo.innerHTML = `${kpisMes(r)}
+      <div class="mt-4">${lista || vazio({ icone: "calendario", titulo: "Nenhum registro neste mês" })}</div>
+      ${lista ? `<p class="mt-3 flex items-center gap-1.5 text-xs text-stone-600">${icone("documento", "w-4 h-4")}Toque num horário para ver o comprovante. Correções dos donos aparecem em azul, com o motivo.</p>` : ""}`;
+    alvo.querySelectorAll("[data-comp]").forEach((b) => (b.onclick = (ev) => { if (!ev.target.closest("a")) comprovante(regsDoMes.find((x) => x.id === b.dataset.comp)); }));
+    ativarTeclado(alvo);
+  } catch (e) { alvo.innerHTML = erroBloco(erroAmigavel(e)); }
 }
 
-function resumo({ tot, totalSegundos, legal }) {
-  const it = (n, t, cor = "") => `<div class="rounded-xl bg-creme-claro p-3 text-center"><div class="text-2xl font-bold ${cor}">${n}</div><div class="text-xs text-stone-600">${t}</div></div>`;
-  return `<div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
-    ${it(fmtHoras(totalSegundos), "horas trabalhadas")}${it(tot.presentes, "dias presentes")}${it(tot.faltas, "faltas", tot.faltas ? "text-red-700" : "")}
-    ${it(tot.atrasos, "atrasos", tot.atrasos ? "text-amber-700" : "")}${it(fmtMin(tot.extraMin), "horas extras")}${it(fmtHoras(legal?.noturnoSeg || 0), "noturnas (22h–5h)")}
-  </div>`;
-}
-
-function registroTxt(r) {
-  const marcas = [];
-  if (r.incluido) marcas.push("incluído pelo dono");
-  else if (r.editado) marcas.push(`alterado pelo dono (era ${horaLocal(r.msOriginal)}${r.tipoOriginal !== r.tipo ? ", " + TIPOS_PONTO[r.tipoOriginal] : ""})`);
-  if (r.origem === "ajuste") marcas.push("ajuste aprovado");
-  if (r.metodo === "senha") marcas.push("sem facial");
-  if (r.origem === "ponto") marcas.push("celular");
-  if (r.motivoEdicao) marcas.push(`motivo: ${esc(r.motivoEdicao)}${r.editadoPorNome ? " · " + esc(r.editadoPorNome) : ""}`);
-  const titulo = "";
-  return `<button data-comp="${esc(r.id)}" class="inline-block mr-3 text-left hover:underline ${r.editado ? "text-sky-800" : ""}"${titulo}>${TIPOS_PONTO[r.tipo].replace("Início do intervalo", "Interv.").replace("Fim do intervalo", "Volta")} <b>${horaLocal(r.ms)}</b>${marcas.length ? ` <span class="text-xs text-stone-500">(${marcas.join(", ")})</span>` : ""}</button>`;
-}
-
-function tabela({ dias }) {
-  const hoje = diaLocal(Date.now());
-  const linhas = dias.filter((d) => d.dia <= hoje || d.turnos.length).map((d) => {
-    const st = STATUS_DIA[d.status] ?? "";
-    const extra = [d.atrasoMin ? `atraso ${d.atrasoMin} min` : "", d.extraMin ? `extra ${fmtMin(d.extraMin)}` : "", d.folga ? TIPOS_FOLGA[d.folga] : ""].filter(Boolean).join(" · ");
-    const regs = d.turnos.flatMap((t) => t.regs).map(registroTxt).join("") + d.anulados.map((r) => `<span class="inline-block mr-3 text-stone-400"><s>${TIPOS_PONTO[r.tipo]} ${horaLocal(r.ms)}</s> <span class="text-xs">(anulado: ${esc(r.motivoEdicao || "")})</span></span>`).join("");
-    const semSaida = d.turnos.some((t) => t.incompleto && !t.orfao) ? ' <span class="text-xs text-amber-700">(sem saída)</span>' : "";
-    if (!regs && !st && !extra) return "";
-    return `<tr class="border-t border-stone-200 align-top">
-      <td class="py-2 pr-2 whitespace-nowrap"><b>${d.dia.slice(8)}</b> <span class="text-xs text-stone-500">${NOMES_DIAS[diaSemana(d.dia)]}</span></td>
-      <td class="py-2 pr-2 text-sm">${regs || '<span class="text-stone-400">—</span>'}${semSaida}</td>
-      <td class="py-2 pr-2 text-sm whitespace-nowrap text-right">${d.segundos ? fmtHoras(d.segundos) : ""}</td>
-      <td class="py-2 text-sm ${COR_STATUS[d.status] || "text-stone-500"}">${st}${extra ? `<div class="text-xs text-stone-500">${extra}</div>` : ""}</td>
-    </tr>`;
-  }).join("");
-  return `<div class="mt-4 overflow-x-auto"><table class="w-full">
-    <thead><tr class="text-left text-xs text-stone-500"><th class="pb-1">Dia</th><th class="pb-1">Registros</th><th class="pb-1 text-right">Horas</th><th class="pb-1">Situação</th></tr></thead>
-    <tbody>${linhas || '<tr><td colspan="4" class="py-4 text-center text-stone-500">Nenhum registro neste mês.</td></tr>'}</tbody></table></div>
-    <p class="mt-2 text-xs text-stone-500">Toque num registro para ver o <b>comprovante</b>. Registros em azul foram corrigidos pelos donos. Riscados foram anulados. O motivo aparece ao lado.</p>`;
-}
-
-// ---------- comprovante de um registro ----------
+// ---------- comprovante ----------
 function comprovante(r) {
   if (!r) return;
-  const d = raiz.querySelector("#dlgC");
   const texto = r.incluido
-    ? `Este registro foi incluído pelo dono (${r.editadoPorNome || "-"}) com o motivo: “${r.motivoEdicao || "-"}”.\n${TIPOS_PONTO[r.tipo]} em ${dataBR(diaLocal(r.ms))} às ${horaLocal(r.ms)}.`
+    ? `Registro incluído pelo dono (${r.editadoPorNome || "-"}).\nMotivo: ${r.motivoEdicao || "-"}\n${TIPOS_PONTO[r.tipo]} em ${dataBR(diaLocal(r.ms))} às ${horaLocal(r.ms)}.`
     : textoComprovante({ empresa, nome: eu.nome, tipoNome: TIPOS_PONTO[r.tipo], ms: r.msOriginal ?? r.ms, id: r.id, origem: r.origem, metodo: r.metodo })
       + (r.editado ? `\n\nCorrigido pelo dono para ${TIPOS_PONTO[r.tipo]} às ${horaLocal(r.ms)} (${dataBR(diaLocal(r.ms))}). Motivo: ${r.motivoEdicao || "-"}` : "");
-  d.innerHTML = `<div class="p-5">
-    <h3 class="font-titulo text-2xl text-marca">Comprovante</h3>
-    <pre class="mt-3 whitespace-pre-wrap text-sm bg-creme-claro rounded-lg p-3 font-mono">${esc(texto)}</pre>
-    <p id="cMsg" class="text-sm text-green-700 min-h-[1.25rem] mt-1"></p>
-    <div class="flex gap-2 justify-end flex-wrap">
-      ${navigator.share ? `<button id="cShare" class="${btnLinha}">Compartilhar</button>` : ""}
-      <button id="cCopiar" class="${btnLinha}">Copiar</button>
-      <button id="cFechar" class="${btnMarca}">Fechar</button>
-    </div></div>`;
-  d.showModal();
-  d.querySelector("#cFechar").onclick = () => d.close();
-  d.querySelector("#cCopiar").onclick = async () => { try { await navigator.clipboard.writeText(texto); d.querySelector("#cMsg").textContent = "Copiado!"; } catch { d.querySelector("#cMsg").textContent = "Não foi possível copiar."; } };
+  const d = abrirModal({
+    titulo: "Comprovante de registro",
+    corpo: `<pre class="whitespace-pre-wrap rounded-xl bg-stone-50 p-4 font-mono text-sm text-stone-900 ring-1 ring-inset ring-stone-200">${esc(texto)}</pre>
+      <div class="flex flex-wrap gap-2">${navigator.share ? `<button type="button" id="cShare" class="btn-secundario">${icone("compartilhar", "w-4 h-4")}Compartilhar</button>` : ""}
+      <button type="button" id="cCopiar" class="btn-secundario">${icone("copiar", "w-4 h-4")}Copiar</button></div>`,
+    acoes: [{ valor: "cancelar", texto: "Fechar", classe: "btn-primario" }],
+  });
+  d.querySelector("#cCopiar").onclick = async () => { try { await navigator.clipboard.writeText(texto); toast("Comprovante copiado."); } catch { toast("Não foi possível copiar.", "erro"); } };
   d.querySelector("#cShare")?.addEventListener("click", () => navigator.share({ title: "Comprovante de ponto", text: texto }).catch(() => {}));
 }

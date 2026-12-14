@@ -49,12 +49,20 @@ export function feriadosNacionais(ano) {
   f.set(somaDias(pascoa(ano), -2), "Sexta-feira Santa");
   return f;
 }
-// Nacionais + os locais cadastrados pelo dono ([{data:"AAAA-MM-DD", nome}])
+// Nacionais + os locais cadastrados pelo dono: [{data:"AAAA-MM-DD" (só aquele ano) ou "MM-DD" (todo ano), nome}]
 export function feriadosDoMes(mes, locais = []) {
   const out = new Map([...feriadosNacionais(Number(mes.slice(0, 4)))].filter(([d]) => d.startsWith(mes)));
-  for (const f of locais) if (f?.data?.startsWith(mes)) out.set(f.data, f.nome || "Feriado local");
+  for (const f of locais || []) {
+    const d = /^\d{2}-\d{2}$/.test(f?.data || "") ? `${mes.slice(0, 4)}-${f.data}` : f?.data;
+    if (d?.startsWith(mes)) out.set(d, f.nome || "Feriado local");
+  }
   return out;
 }
+// Sugestões para a loja (Crato, CE). O dono confirma com o contador antes de usar.
+export const FERIADOS_SUGERIDOS = [
+  { data: "03-25", nome: "Data Magna do Ceará (estadual)" },
+  { data: "09-01", nome: "Nossa Senhora da Penha (Crato)" },
+];
 
 // Junta as informações legais ao mês já montado (resultado de montarMes).
 export function analisarLegal(mesMontado, feriados = new Map()) {
@@ -92,7 +100,7 @@ export function textoComprovante({ empresa = {}, nome, tipoNome, ms, id, origem,
     `${empresa.nome || "Hamburgueria 88 Smash LTDA"}${empresa.cnpj ? ` · CNPJ ${empresa.cnpj}` : ""}`,
     `Funcionário: ${nome}`,
     `Registro: ${tipoNome}`,
-    `Data e hora: ${quando} (horário de Fortaleza, hora do servidor)`,
+    `Data e hora: ${quando} (horário de Brasília, hora do servidor)`,
     `Origem: ${{ quiosque: "tablet da loja", ponto: "celular", ajuste: "ajuste aprovado" }[origem] || origem || "-"}${metodo ? ` · verificação: ${metodo}` : ""}`,
     `Código: ${id}`,
   ].join("\n");

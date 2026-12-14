@@ -2,6 +2,7 @@
 import { collection, query, where, orderBy, getDocs, getDoc, doc, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { db } from "../firebase.js";
 import { BATEM_PONTO } from "../core/cadastro.js";
+import { EMPRESA } from "../core/empresa.js";
 
 const ms = (t) => (t?.toMillis ? t.toMillis() : null);
 export { ms };
@@ -43,9 +44,20 @@ export function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
 }
 
 // Dados da empresa e feriados locais (config/empresa). Padrão até o dono salvar na tela Fechamento.
-export const EMPRESA_PADRAO = { nome: "Hamburgueria 88 Smash LTDA", cnpj: "46.393.861/0001-88" };
+export const EMPRESA_PADRAO = { nome: EMPRESA.razao, cnpj: EMPRESA.cnpj };
 export async function carregarEmpresa() {
   const s = await getDoc(doc(db, "config", "empresa"));
   const padrao = { nome: EMPRESA_PADRAO.nome, cnpj: EMPRESA_PADRAO.cnpj, feriados: [] };
   return s.exists() ? { ...padrao, ...s.data() } : padrao;
+}
+
+// Backup completo (sem a biometria, que é dado sensível e pode ser recadastrada). Datas viram texto ISO.
+export async function exportarBackup(aoProgredir = () => {}) {
+  const limpar = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v?.toMillis ? new Date(v.toMillis()).toISOString() : v]));
+  const lerColecao = async (...caminho) => (await getDocs(collection(db, ...caminho))).docs.map((d) => ({ id: d.id, ...limpar(d.data()) }));
+  const saida = { geradoEm: new Date().toISOString(), sistema: "Ponto 88 Smash", observacao: "Backup sem biometria (dado sensível). Guarde em local seguro e privado." };
+  for (const c of ["usuarios", "funcionarios", "folgas", "ponto_edicoes", "ajustes_ponto", "config", "consentimentos"]) { aoProgredir(c); saida[c] = await lerColecao(c); }
+  saida.registros = {};
+  for (const u of saida.usuarios) { aoProgredir(`registros de ${u.nome}`); saida.registros[u.id] = await lerColecao("ponto", u.id, "registros"); }
+  return JSON.stringify(saida, null, 1);
 }

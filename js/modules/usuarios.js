@@ -1,13 +1,14 @@
-// Tela "Usuários" (só donos): criar pessoas e a conta do tablet, editar, desativar, ficha do funcionário,
-// e a chave "ponto pelo celular".
+// Tela "Usuários" (só donos): pessoas, conta do tablet, fichas, cadastro facial e a chave "ponto pelo celular".
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeAuth, inMemoryPersistence, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, getDocs, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "../firebase-config.js";
 import { db, auth, PAPEIS, erroAmigavel } from "../firebase.js";
 import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc, BATEM_PONTO } from "../core/cadastro.js";
+import { iniciais } from "../core/quiosque.js";
 import { NOMES_DIAS } from "../core/rotinas.js";
 import { jornadaHoras } from "../core/escala.js";
+import { icone, toast, abrirModal, confirmar, esqueleto, vazio, erroBloco } from "../ui/ui.js";
 
 // App Firebase "secundário": cria a conta da pessoa sem deslogar o dono.
 let authSec = null;
@@ -18,32 +19,24 @@ function authSecundario() {
   return authSec;
 }
 
-const btn = "rounded-lg px-3 py-1.5 text-sm font-medium";
-const btnMarca = `${btn} bg-marca text-creme hover:bg-marca-escuro disabled:opacity-60`;
-const btnLinha = `${btn} border border-marca text-marca hover:bg-creme-claro`;
-const campo = "mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-marca";
 const ROTULO = { ...PAPEIS, admin: "Dono" };
-
-let raiz, eu, usuarios = [];
+const SELO_PAPEL = { admin: "selo-marca", gerente: "selo-info", funcionario: "selo-neutro", quiosque: "selo-neutro" };
+let raiz, eu, usuarios = [], comRosto = new Set();
 
 export async function montar(el, perfil) {
   raiz = el; eu = perfil;
-  raiz.innerHTML = `
-    <section id="cfg" class="bg-white rounded-2xl border border-creme-escuro p-4 mb-4"></section>
-    <section class="bg-white rounded-2xl border border-creme-escuro p-4">
-      <div class="flex items-center gap-3 flex-wrap">
-        <h2 class="font-titulo text-3xl text-marca tracking-wide flex-1">Usuários</h2>
-        <button id="novo" class="${btnMarca}">+ Novo usuário</button>
+  raiz.innerHTML = `<div class="space-y-4">
+    <div id="cfg">${esqueleto(1, "h-20")}</div>
+    <section class="cartao" aria-labelledby="t-usuarios">
+      <div class="cartao-cabeca flex-col items-stretch sm:flex-row sm:items-center">
+        <div class="min-w-0 flex-1"><h2 id="t-usuarios" class="titulo-secao">Pessoas e acessos</h2><p class="subtitulo">Donos, gerente, funcionários e a conta do tablet da loja.</p></div>
+        <button id="novo" class="btn-primario">${icone("mais", "w-4 h-4")}Novo usuário</button>
       </div>
-      <p id="aviso" class="text-sm mt-2 min-h-[1.25rem]" role="status"></p>
-      <div id="lista" class="mt-2 divide-y divide-stone-200">Carregando…</div>
-    </section>
-    <dialog id="dlg" class="rounded-2xl p-0 w-[min(32rem,95vw)] backdrop:bg-black/40"></dialog>`;
+      <div id="lista" class="cartao-corpo">${esqueleto(4, "h-16")}</div>
+    </section></div>`;
   raiz.querySelector("#novo").onclick = () => formUsuario(null);
   await Promise.all([carregarConfig(), carregar()]);
 }
-
-const aviso = (t, erro = false) => { const a = raiz.querySelector("#aviso"); a.textContent = t; a.className = `text-sm mt-2 min-h-[1.25rem] ${erro ? "text-red-700" : "text-green-700"}`; };
 
 // ---------- chave do celular ----------
 async function carregarConfig() {
@@ -51,165 +44,183 @@ async function carregarConfig() {
   try {
     const s = await getDoc(doc(db, "config", "ponto"));
     const permitido = !s.exists() || s.data().permitirCelular !== false;
-    box.innerHTML = `
-      <div class="flex items-center gap-3 flex-wrap">
-        <div class="flex-1 min-w-[12rem]">
-          <div class="font-semibold">Ponto pelo celular</div>
-          <div class="text-sm text-stone-600">${permitido ? "Permitido: funcionários podem bater pelo celular." : "Bloqueado: vale só o tablet da loja."}</div>
-        </div>
-        <button id="celular" class="${permitido ? btnLinha : btnMarca}">${permitido ? "Bloquear celular" : "Permitir celular"}</button>
-      </div>`;
+    box.innerHTML = `<section class="cartao"><div class="cartao-corpo flex items-center gap-4">
+      <div class="rounded-lg bg-stone-100 p-2 text-stone-700">${icone("relogio")}</div>
+      <div class="min-w-0 flex-1">
+        <h2 class="font-semibold" id="t-celular">Ponto pelo celular</h2>
+        <p class="text-sm text-stone-600">${permitido ? "Ligado: funcionários também podem registrar pelo celular." : "Desligado: o ponto vale só no tablet da loja."}</p>
+      </div>
+      <button id="celular" role="switch" aria-checked="${permitido}" aria-labelledby="t-celular"
+        class="relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition-colors ${permitido ? "bg-marca" : "bg-stone-300"}">
+        <span class="inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${permitido ? "translate-x-7" : "translate-x-1"}"></span>
+      </button></div></section>`;
     box.querySelector("#celular").onclick = async () => {
-      try { await setDoc(doc(db, "config", "ponto"), { permitirCelular: !permitido, alteradoPor: eu.uid, alteradoEm: serverTimestamp() }, { merge: true }); await carregarConfig(); }
-      catch (e) { aviso(erroAmigavel(e), true); }
+      try {
+        await setDoc(doc(db, "config", "ponto"), { permitirCelular: !permitido, alteradoPor: eu.uid, alteradoEm: serverTimestamp() }, { merge: true });
+        toast(permitido ? "Ponto pelo celular desligado." : "Ponto pelo celular ligado."); carregarConfig();
+      } catch (e) { toast(erroAmigavel(e), "erro"); }
     };
-  } catch (e) { box.textContent = erroAmigavel(e); }
+  } catch (e) { box.innerHTML = erroBloco(erroAmigavel(e)); }
 }
 
 // ---------- lista ----------
 async function carregar() {
   const lista = raiz.querySelector("#lista");
   try {
-    const s = await getDocs(collection(db, "usuarios"));
+    const [s, bios] = await Promise.all([getDocs(collection(db, "usuarios")), lerRostos()]);
     usuarios = ordenarUsuarios(s.docs.map((d) => ({ uid: d.id, ...d.data() })));
-    if (!usuarios.length) { lista.textContent = "Nenhum usuário."; return; }
-    lista.innerHTML = usuarios.map((u) => {
-      const souEu = u.uid === eu.uid;
-      return `
-      <div class="py-3 flex items-center gap-3 flex-wrap ${u.ativo ? "" : "opacity-60"}">
-        <div class="flex-1 min-w-[12rem]">
-          <div class="font-semibold">${esc(u.nome)} ${souEu ? '<span class="text-xs text-stone-500">(você)</span>' : ""}</div>
-          <div class="text-sm text-stone-600">${esc(u.email || "")}</div>
+    comRosto = bios;
+    if (!usuarios.length) { lista.innerHTML = vazio({ icone: "usuarios", titulo: "Nenhum usuário" }); return; }
+    lista.innerHTML = `<ul class="divide-y divide-stone-100">${usuarios.map((u) => {
+      const souEu = u.uid === eu.uid, bate = BATEM_PONTO.includes(u.papel);
+      return `<li class="flex flex-wrap items-center gap-3 py-3 ${u.ativo ? "" : "opacity-70"}">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${u.ativo ? "bg-marca-50 text-marca-escuro" : "bg-stone-100 text-stone-600"} text-sm font-semibold" aria-hidden="true">${u.papel === "quiosque" ? icone("camera", "w-5 h-5") : esc(iniciais(u.nome))}</span>
+        <div class="min-w-0 flex-1 basis-48">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1"><span class="font-semibold">${esc(u.nome)}</span>${souEu ? '<span class="text-xs text-stone-600">(você)</span>' : ""}
+            <span class="${SELO_PAPEL[u.papel] || "selo-neutro"}">${esc(ROTULO[u.papel] || u.papel)}</span>
+            ${u.ativo ? "" : '<span class="selo-neutro">Desativado</span>'}
+            ${bate && comRosto.has(u.uid) ? `<span class="selo-ok">${icone("rosto", "w-3.5 h-3.5")}Rosto cadastrado</span>` : ""}</div>
+          <div class="truncate text-sm text-stone-600">${esc(u.email || "")}</div>
         </div>
-        <span class="text-xs rounded-full px-2 py-0.5 bg-creme text-marca-escuro">${esc(ROTULO[u.papel] || u.papel)}</span>
-        <span class="text-xs rounded-full px-2 py-0.5 ${u.ativo ? "bg-green-100 text-green-800" : "bg-stone-200 text-stone-700"}">${u.ativo ? "Ativo" : "Desativado"}</span>
-        <div class="flex gap-2 flex-wrap">
-          <button class="${btnLinha}" data-acao="editar" data-uid="${u.uid}">Editar</button>
-          ${BATEM_PONTO.includes(u.papel) ? `<button class="${btnLinha}" data-acao="ficha" data-uid="${u.uid}">Ficha</button><button class="${btnLinha}" data-acao="rosto" data-uid="${u.uid}">Apagar rosto</button>` : ""}
-          ${souEu ? "" : `<button class="${btnLinha}" data-acao="ativo" data-uid="${u.uid}">${u.ativo ? "Desativar" : "Reativar"}</button>`}
-          ${u.papel !== "quiosque" && u.email ? `<button class="${btnLinha}" data-acao="senha" data-uid="${u.uid}">Trocar senha</button>` : ""}
-        </div>
-      </div>`;
-    }).join("");
+        <div class="flex flex-wrap gap-2">
+          ${bate ? `<button class="btn-secundario btn-pequeno" data-acao="ficha" data-uid="${u.uid}">${icone("documento", "w-4 h-4")}Ficha</button>` : ""}
+          <button class="btn-secundario btn-pequeno" data-acao="editar" data-uid="${u.uid}">${icone("lapis", "w-4 h-4")}Editar</button>
+          ${souEu ? "" : `<details class="relative">
+            <summary class="btn-secundario btn-pequeno list-none cursor-pointer" aria-label="Mais ações para ${esc(u.nome)}">Mais</summary>
+            <div class="absolute right-0 z-10 mt-1 w-56 rounded-xl border border-stone-200 bg-white p-1 shadow-elevado">
+              ${u.papel !== "quiosque" && u.email ? `<button class="btn-discreto w-full justify-start text-stone-800" data-acao="senha" data-uid="${u.uid}">${icone("chave", "w-4 h-4")}Enviar troca de senha</button>` : ""}
+              ${bate && comRosto.has(u.uid) ? `<button class="btn-discreto w-full justify-start text-stone-800" data-acao="rosto" data-uid="${u.uid}">${icone("rosto", "w-4 h-4")}Apagar rosto</button>` : ""}
+              <button class="btn-discreto w-full justify-start ${u.ativo ? "text-red-700" : "text-stone-800"}" data-acao="ativo" data-uid="${u.uid}">${icone(u.ativo ? "cadeado" : "ok", "w-4 h-4")}${u.ativo ? "Desativar acesso" : "Reativar acesso"}</button>
+            </div></details>`}
+        </div></li>`;
+    }).join("")}</ul>`;
     lista.onclick = (ev) => {
       const b = ev.target.closest("button[data-acao]"); if (!b) return;
+      b.closest("details")?.removeAttribute("open");
       const u = usuarios.find((x) => x.uid === b.dataset.uid);
       ({ editar: formUsuario, ficha: formFicha, ativo: alternarAtivo, senha: enviarTrocaSenha, rosto: apagarRosto })[b.dataset.acao](u);
     };
-  } catch (e) { lista.textContent = erroAmigavel(e); }
+  } catch (e) { lista.innerHTML = erroBloco(erroAmigavel(e)); }
 }
-
-function abrirDialogo(html) {
-  const d = raiz.querySelector("#dlg");
-  d.innerHTML = `<form method="dialog" class="p-5 space-y-3">${html}
-    <p id="dmsg" class="text-sm text-red-700 min-h-[1.25rem]"></p>
-    <div class="flex justify-end gap-2"><button value="cancelar" class="${btnLinha}" formnovalidate>Cancelar</button><button id="salvar" value="ok" class="${btnMarca}">Salvar</button></div></form>`;
-  d.showModal();
-  return d;
+async function lerRostos() {
+  // usa o termo (consentimentos), que os donos podem ler; a biometria em si só o tablet e a própria pessoa leem
+  try { return new Set((await getDocs(collection(db, "consentimentos"))).docs.filter((d) => d.data().cadastrada === true).map((d) => d.id)); } catch { return new Set(); }
 }
 
 // ---------- criar / editar usuário ----------
 function formUsuario(u) {
   const novo = !u, souEu = u?.uid === eu.uid;
   const opcoes = Object.entries(ROTULO).map(([k, v]) => `<option value="${k}" ${u?.papel === k ? "selected" : ""}>${v}</option>`).join("");
-  const d = abrirDialogo(`
-    <h3 class="font-titulo text-2xl text-marca">${novo ? "Novo usuário" : "Editar usuário"}</h3>
-    <label class="block text-sm font-medium">Nome<input name="nome" class="${campo}" value="${esc(u?.nome || "")}" required maxlength="60"></label>
-    <label class="block text-sm font-medium">E-mail<input name="email" type="email" class="${campo} ${novo ? "" : "bg-stone-100"}" value="${esc(u?.email || "")}" ${novo ? "required" : "disabled"}></label>
-    ${novo ? "" : '<p class="text-xs text-stone-500 -mt-2">O e-mail não pode ser trocado aqui.</p>'}
-    <label class="block text-sm font-medium">Perfil<select name="papel" class="${campo}" ${souEu ? "disabled" : ""}>${novo ? '<option value="">Escolha…</option>' : ""}${opcoes}</select></label>
-    <p class="text-xs text-stone-500 -mt-2">Dono: tudo · Gerente: vê a equipe e bate ponto · Funcionário: bate ponto · Tablet: a conta do tablet da loja.</p>
-    ${novo ? `<label class="block text-sm font-medium">Senha inicial
-      <div class="flex gap-2"><input name="senha" class="${campo}" value="${gerarSenha()}" minlength="6" required><button type="button" id="gerar" class="${btnLinha} mt-1">Gerar</button></div></label>
-      <p class="text-xs text-stone-500 -mt-2">Anote e passe para a pessoa. Depois ela pode trocar pelo “Esqueci minha senha”.</p>` : ""}`);
-  d.querySelector("#gerar")?.addEventListener("click", () => { d.querySelector("[name=senha]").value = gerarSenha(); });
-  d.querySelector("form").onsubmit = async (ev) => {
-    if (ev.submitter?.value !== "ok") return;
-    ev.preventDefault();
-    const f = Object.fromEntries(new FormData(ev.target));
-    const dados = { nome: (f.nome || "").trim(), email: (f.email || u?.email || "").trim().toLowerCase(), papel: souEu ? "admin" : f.papel, senha: f.senha };
-    const erro = validarUsuario(dados, novo);
-    const dmsg = d.querySelector("#dmsg");
-    if (erro) { dmsg.textContent = erro; return; }
-    d.querySelector("#salvar").disabled = true; dmsg.textContent = "Salvando…";
-    try {
-      if (novo) {
-        const a2 = authSecundario();
-        const { user } = await createUserWithEmailAndPassword(a2, dados.email, dados.senha);
-        await signOut(a2);
-        await setDoc(doc(db, "usuarios", user.uid), { nome: dados.nome, email: dados.email, papel: dados.papel, ativo: true, criadoPor: eu.uid, criadoEm: serverTimestamp() });
-        aviso(`${dados.nome} criado. Senha inicial: ${dados.senha} (anote agora).`);
-      } else {
-        await updateDoc(doc(db, "usuarios", u.uid), { nome: dados.nome, papel: dados.papel, ativo: u.ativo === true, alteradoPor: eu.uid, alteradoEm: serverTimestamp() });
-        aviso("Alterações salvas.");
+  const d = abrirModal({
+    titulo: novo ? "Novo usuário" : "Editar usuário", subtitulo: novo ? "A pessoa entra com este e-mail e a senha inicial." : esc(u.email || ""),
+    corpo: `<label class="rotulo">Nome<input name="nome" class="campo" value="${esc(u?.nome || "")}" required maxlength="60" autocomplete="off"></label>
+      ${novo ? `<label class="rotulo">E-mail<input name="email" type="email" class="campo" required autocomplete="off"></label>` : ""}
+      <label class="rotulo">Perfil<select name="papel" class="campo" ${souEu ? "disabled" : ""}>${novo ? '<option value="">Escolha…</option>' : ""}${opcoes}</select>
+        <span class="ajuda block font-normal">Dono: tudo · Gerente: vê a equipe e bate ponto · Funcionário: bate ponto · Tablet: a conta do tablet da loja.</span></label>
+      ${novo ? `<label class="rotulo">Senha inicial
+        <div class="flex gap-2"><input name="senha" class="campo font-mono" value="${gerarSenha()}" minlength="6" required autocomplete="off"><button type="button" id="gerar" class="btn-secundario mt-1">Gerar</button></div>
+        <span class="ajuda block font-normal">Anote e passe para a pessoa. Depois ela pode trocar em “Esqueci minha senha”. Para o tablet, use uma senha forte e guarde bem.</span></label>` : ""}`,
+    acoes: [{ valor: "cancelar", texto: "Cancelar" }, { valor: "ok", texto: novo ? "Criar usuário" : "Salvar", classe: "btn-primario" }],
+    aoEnviar: async (form) => {
+      const f = Object.fromEntries(new FormData(form));
+      const dados = { nome: (f.nome || "").trim(), email: (f.email || u?.email || "").trim().toLowerCase(), papel: souEu ? "admin" : f.papel, senha: f.senha };
+      const erro = validarUsuario(dados, novo);
+      if (erro) return erro;
+      try {
+        if (novo) {
+          const a2 = authSecundario();
+          const { user } = await createUserWithEmailAndPassword(a2, dados.email, dados.senha);
+          await signOut(a2);
+          await setDoc(doc(db, "usuarios", user.uid), { nome: dados.nome, email: dados.email, papel: dados.papel, ativo: true, criadoPor: eu.uid, criadoEm: serverTimestamp() });
+          senhaCriada(dados);
+        } else {
+          await updateDoc(doc(db, "usuarios", u.uid), { nome: dados.nome, papel: dados.papel, ativo: u.ativo === true, alteradoPor: eu.uid, alteradoEm: serverTimestamp() });
+          toast("Alterações salvas.");
+        }
+        carregar();
+      } catch (e) {
+        if (e?.code === "auth/email-already-in-use") return "Este e-mail já tem conta. Se a pessoa ficou cadastrada pela metade, apague-a em Firebase › Authentication e tente de novo.";
+        if (e?.code === "auth/weak-password") return "Senha fraca: use pelo menos 6 caracteres.";
+        return erroAmigavel(e);
       }
-      d.close(); await carregar();
-    } catch (e) {
-      d.querySelector("#salvar").disabled = false;
-      dmsg.textContent = e?.code === "auth/email-already-in-use"
-        ? "Este e-mail já tem conta. Se a pessoa ficou cadastrada pela metade, apague-a em Firebase > Authentication e tente de novo."
-        : e?.code === "auth/weak-password" ? "Senha fraca: use pelo menos 6 caracteres." : erroAmigavel(e);
-    }
-  };
+    },
+  });
+  d.querySelector("#gerar")?.addEventListener("click", () => { d.querySelector("[name=senha]").value = gerarSenha(); });
+}
+
+// Mostra a senha inicial numa janela própria (o toast some rápido demais)
+function senhaCriada(dados) {
+  abrirModal({
+    titulo: `${esc(dados.nome)} foi criado`,
+    corpo: `<div class="aviso-ok">${icone("ok")}<div>Anote e entregue à pessoa. Esta senha não será mostrada de novo.</div></div>
+      <dl class="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm"><dt class="text-stone-600">E-mail</dt><dd class="font-medium break-all">${esc(dados.email)}</dd>
+      <dt class="text-stone-600">Senha</dt><dd class="font-mono text-lg font-semibold">${esc(dados.senha)}</dd></dl>`,
+    acoes: [{ valor: "cancelar", texto: "Anotei", classe: "btn-primario" }],
+  });
 }
 
 async function alternarAtivo(u) {
-  const acao = u.ativo ? "desativar" : "reativar";
-  if (!confirm(`Deseja ${acao} ${u.nome}?${u.ativo ? "\n\nA pessoa não consegue mais entrar nem bater ponto. O histórico de ponto fica guardado." : ""}`)) return;
+  const desativar = u.ativo;
+  const ok = await confirmar({
+    titulo: desativar ? `Desativar ${esc(u.nome)}?` : `Reativar ${esc(u.nome)}?`,
+    texto: desativar ? "A pessoa não consegue mais entrar nem bater ponto. Os registros de ponto ficam guardados (5 anos, por lei). O cadastro do rosto é apagado, pois deixa de ser necessário." : "A pessoa volta a entrar e bater ponto. Se usar o rosto, vai precisar cadastrar de novo no tablet.",
+    ok: desativar ? "Desativar" : "Reativar", perigo: desativar,
+  });
+  if (!ok) return;
   try {
     await updateDoc(doc(db, "usuarios", u.uid), { nome: u.nome, papel: u.papel, ativo: !u.ativo, alteradoPor: eu.uid, alteradoEm: serverTimestamp() });
-    aviso(`${u.nome} ${u.ativo ? "desativado" : "reativado"}.`); await carregar();
-  } catch (e) { aviso(erroAmigavel(e), true); }
+    if (desativar && BATEM_PONTO.includes(u.papel)) await apagarRostoDe(u.uid).catch(() => {});
+    toast(`${u.nome} ${desativar ? "desativado" : "reativado"}.`); carregar();
+  } catch (e) { toast(erroAmigavel(e), "erro"); }
 }
 
 async function enviarTrocaSenha(u) {
-  if (!confirm(`Enviar para ${u.email} um link para criar nova senha?`)) return;
-  try { await sendPasswordResetEmail(auth, u.email); aviso(`Link enviado para ${u.email} (pode cair no spam).`); }
-  catch (e) { aviso(erroAmigavel(e), true); }
+  if (!(await confirmar({ titulo: "Enviar troca de senha?", texto: `Um link para criar nova senha será enviado para <b>${esc(u.email)}</b>.`, ok: "Enviar" }))) return;
+  try { await sendPasswordResetEmail(auth, u.email); toast(`Link enviado para ${u.email} (pode cair no spam).`); }
+  catch (e) { toast(erroAmigavel(e), "erro"); }
+}
+
+// ---------- apagar o cadastro do rosto (LGPD) ----------
+async function apagarRostoDe(uid) {
+  await deleteDoc(doc(db, "biometria", uid));
+  try { await updateDoc(doc(db, "consentimentos", uid), { cadastrada: false, resetadoPor: eu.uid, resetadoEm: serverTimestamp() }); } catch { /* sem termo registrado */ }
+}
+async function apagarRosto(u) {
+  if (!(await confirmar({ titulo: `Apagar o rosto de ${esc(u.nome)}?`, texto: "No próximo ponto no tablet, a pessoa digita a senha e pode cadastrar de novo (ou usar só a senha).", ok: "Apagar rosto", perigo: true }))) return;
+  try { await apagarRostoDe(u.uid); toast(`Cadastro do rosto de ${u.nome} apagado.`); carregar(); } catch (e) { toast(erroAmigavel(e), "erro"); }
 }
 
 // ---------- ficha do funcionário ----------
 async function formFicha(u) {
   let f = {};
-  try { const s = await getDoc(doc(db, "funcionarios", u.uid)); if (s.exists()) f = s.data(); } catch (e) { aviso(erroAmigavel(e), true); return; }
+  try { const s = await getDoc(doc(db, "funcionarios", u.uid)); if (s.exists()) f = s.data(); } catch (e) { toast(erroAmigavel(e), "erro"); return; }
   const dias = f.dias || [];
-  const d = abrirDialogo(`
-    <h3 class="font-titulo text-2xl text-marca">Ficha · ${esc(u.nome)}</h3>
-    <div class="grid grid-cols-2 gap-3">
-      <label class="block text-sm font-medium">Cargo<input name="cargo" class="${campo}" value="${esc(f.cargo || "")}" maxlength="40"></label>
-      <label class="block text-sm font-medium">Telefone<input name="telefone" class="${campo}" value="${esc(f.telefone || "")}" maxlength="20"></label>
-      <label class="block text-sm font-medium">Admissão<input name="admissao" type="date" class="${campo}" value="${esc(f.admissao || "")}"></label>
-      <label class="block text-sm font-medium">Jornada (h/dia)<input name="jornada" inputmode="decimal" class="${campo}" value="${f.jornada ?? ""}" placeholder="automática"></label>
-      <label class="block text-sm font-medium">Entrada<input name="horaEntrada" type="time" class="${campo}" value="${esc(f.horaEntrada || "")}"></label>
-      <label class="block text-sm font-medium">Saída<input name="horaSaida" type="time" class="${campo}" value="${esc(f.horaSaida || "")}"></label>
-    </div>
-    <p class="text-xs text-stone-500">Horário ainda não definido? Deixe entrada e saída vazias: a pessoa bate ponto normalmente, só não conta falta/atraso. Saída menor que a entrada = turno que passa da meia-noite.</p>
-    <div class="text-sm font-medium">Dias de trabalho</div>
-    <div class="flex gap-1 flex-wrap">${NOMES_DIAS.map((n, i) => `<label class="flex items-center gap-1 rounded-lg border px-2 py-1 text-sm"><input type="checkbox" name="dias" value="${i}" ${dias.includes(i) ? "checked" : ""}>${n}</label>`).join("")}</div>
-    <label class="block text-sm font-medium">Observações<textarea name="obs" rows="2" class="${campo}" maxlength="500">${esc(f.obs || "")}</textarea></label>
-    <p id="jinfo" class="text-xs text-stone-600"></p>`);
-  const form = d.querySelector("form");
-  const ler = () => normalizarFicha({ ...Object.fromEntries(new FormData(form)), dias: new FormData(form).getAll("dias") });
-  const info = () => { const x = ler(); const j = jornadaHoras(x); d.querySelector("#jinfo").textContent = j ? `Jornada considerada: ${String(+j.toFixed(2)).replace(".", ",")} h por dia.` : ""; };
-  form.oninput = info; info();
-  form.onsubmit = async (ev) => {
-    if (ev.submitter?.value !== "ok") return;
-    ev.preventDefault();
-    const x = ler(), erro = validarFicha(x), dmsg = d.querySelector("#dmsg");
-    if (erro) { dmsg.textContent = erro; return; }
-    try {
+  const d = abrirModal({
+    titulo: `Ficha · ${esc(u.nome)}`, subtitulo: "Horário e dias usados para calcular faltas, atrasos e horas extras.",
+    corpo: `<div class="grid grid-cols-1 gap-3 xs:grid-cols-2">
+        <label class="rotulo">Cargo<input name="cargo" class="campo" value="${esc(f.cargo || "")}" maxlength="40"></label>
+        <label class="rotulo">Telefone<input name="telefone" type="tel" class="campo" value="${esc(f.telefone || "")}" maxlength="20"></label>
+        <label class="rotulo">Admissão<input name="admissao" type="date" class="campo" value="${esc(f.admissao || "")}"></label>
+        <label class="rotulo">Jornada (h/dia)<input name="jornada" inputmode="decimal" class="campo" value="${f.jornada ?? ""}" placeholder="automática"></label>
+        <label class="rotulo">Entrada<input name="horaEntrada" type="time" class="campo" value="${esc(f.horaEntrada || "")}"></label>
+        <label class="rotulo">Saída<input name="horaSaida" type="time" class="campo" value="${esc(f.horaSaida || "")}"></label>
+      </div>
+      <p class="ajuda">Horário ainda não definido? Deixe entrada e saída vazias: a pessoa bate ponto normalmente, só não conta falta e atraso. Saída menor que a entrada = turno que passa da meia-noite.</p>
+      <fieldset><legend class="rotulo">Dias de trabalho</legend>
+        <div class="mt-1 grid grid-cols-7 gap-1">${NOMES_DIAS.map((n, i) => `<label class="relative"><input type="checkbox" name="dias" value="${i}" ${dias.includes(i) ? "checked" : ""} class="peer sr-only">
+          <span class="flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-stone-300 text-sm font-medium text-stone-700 peer-checked:border-marca peer-checked:bg-marca peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-marca">${n}</span></label>`).join("")}</div></fieldset>
+      <label class="rotulo">Observações<textarea name="obs" rows="2" class="campo" maxlength="500">${esc(f.obs || "")}</textarea></label>
+      <p id="jinfo" class="text-sm text-stone-700"></p>`,
+    acoes: [{ valor: "cancelar", texto: "Cancelar" }, { valor: "ok", texto: "Salvar ficha", classe: "btn-primario" }],
+    aoEnviar: async (form) => {
+      const x = ler(form), erro = validarFicha(x);
+      if (erro) return erro;
       await setDoc(doc(db, "funcionarios", u.uid), { ...x, nome: u.nome, alteradoPor: eu.uid, alteradoEm: serverTimestamp() });
-      d.close(); aviso(`Ficha de ${u.nome} salva.`);
-    } catch (e) { dmsg.textContent = erroAmigavel(e); }
-  };
-}
-
-// ---------- apagar o cadastro do rosto (LGPD / redefinir) ----------
-async function apagarRosto(u) {
-  if (!confirm(`Apagar o cadastro do rosto de ${u.nome}?\n\nNo próximo ponto no tablet, a pessoa vai digitar a senha e poderá cadastrar de novo (ou usar só a senha).`)) return;
-  try {
-    await deleteDoc(doc(db, "biometria", u.uid));
-    try { await updateDoc(doc(db, "consentimentos", u.uid), { cadastrada: false, resetadoPor: eu.uid, resetadoEm: serverTimestamp() }); } catch { /* sem termo registrado */ }
-    aviso(`Cadastro do rosto de ${u.nome} apagado.`);
-  } catch (e) { aviso(erroAmigavel(e), true); }
+      toast(`Ficha de ${u.nome} salva.`);
+    },
+  });
+  const form = d.querySelector("form");
+  const ler = (fm) => normalizarFicha({ ...Object.fromEntries(new FormData(fm)), dias: new FormData(fm).getAll("dias") });
+  const info = () => { const j = jornadaHoras(ler(form)); d.querySelector("#jinfo").textContent = j ? `Jornada considerada: ${String(+j.toFixed(2)).replace(".", ",")} h por dia.` : ""; };
+  form.addEventListener("input", info); info();
 }
