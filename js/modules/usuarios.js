@@ -2,7 +2,7 @@
 // e a chave "ponto pelo celular".
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { initializeAuth, inMemoryPersistence, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { collection, getDocs, doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { collection, getDocs, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "../firebase-config.js";
 import { db, auth, PAPEIS, erroAmigavel } from "../firebase.js";
 import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc, BATEM_PONTO } from "../core/cadastro.js";
@@ -85,7 +85,7 @@ async function carregar() {
         <span class="text-xs rounded-full px-2 py-0.5 ${u.ativo ? "bg-green-100 text-green-800" : "bg-stone-200 text-stone-700"}">${u.ativo ? "Ativo" : "Desativado"}</span>
         <div class="flex gap-2 flex-wrap">
           <button class="${btnLinha}" data-acao="editar" data-uid="${u.uid}">Editar</button>
-          ${BATEM_PONTO.includes(u.papel) ? `<button class="${btnLinha}" data-acao="ficha" data-uid="${u.uid}">Ficha</button>` : ""}
+          ${BATEM_PONTO.includes(u.papel) ? `<button class="${btnLinha}" data-acao="ficha" data-uid="${u.uid}">Ficha</button><button class="${btnLinha}" data-acao="rosto" data-uid="${u.uid}">Apagar rosto</button>` : ""}
           ${souEu ? "" : `<button class="${btnLinha}" data-acao="ativo" data-uid="${u.uid}">${u.ativo ? "Desativar" : "Reativar"}</button>`}
           ${u.papel !== "quiosque" && u.email ? `<button class="${btnLinha}" data-acao="senha" data-uid="${u.uid}">Trocar senha</button>` : ""}
         </div>
@@ -94,7 +94,7 @@ async function carregar() {
     lista.onclick = (ev) => {
       const b = ev.target.closest("button[data-acao]"); if (!b) return;
       const u = usuarios.find((x) => x.uid === b.dataset.uid);
-      ({ editar: formUsuario, ficha: formFicha, ativo: alternarAtivo, senha: enviarTrocaSenha })[b.dataset.acao](u);
+      ({ editar: formUsuario, ficha: formFicha, ativo: alternarAtivo, senha: enviarTrocaSenha, rosto: apagarRosto })[b.dataset.acao](u);
     };
   } catch (e) { lista.textContent = erroAmigavel(e); }
 }
@@ -202,4 +202,14 @@ async function formFicha(u) {
       d.close(); aviso(`Ficha de ${u.nome} salva.`);
     } catch (e) { dmsg.textContent = erroAmigavel(e); }
   };
+}
+
+// ---------- apagar o cadastro do rosto (LGPD / redefinir) ----------
+async function apagarRosto(u) {
+  if (!confirm(`Apagar o cadastro do rosto de ${u.nome}?\n\nNo próximo ponto no tablet, a pessoa vai digitar a senha e poderá cadastrar de novo (ou usar só a senha).`)) return;
+  try {
+    await deleteDoc(doc(db, "biometria", u.uid));
+    try { await updateDoc(doc(db, "consentimentos", u.uid), { cadastrada: false, resetadoPor: eu.uid, resetadoEm: serverTimestamp() }); } catch { /* sem termo registrado */ }
+    aviso(`Cadastro do rosto de ${u.nome} apagado.`);
+  } catch (e) { aviso(erroAmigavel(e), true); }
 }

@@ -8,8 +8,9 @@ const $ = (id) => document.getElementById(id);
 
 // Telas do sistema: quem vê cada uma e em que fase ela chega
 const TELAS = [
+  { id: "inicio", nome: "Início", papeis: ["admin", "gerente"], modulo: "./modules/inicio.js" },
   { id: "meu-ponto", nome: "Meu ponto", papeis: ["funcionario", "gerente"], modulo: "./modules/meu-ponto.js" },
-  { id: "equipe", nome: "Equipe", papeis: ["admin", "gerente"], fase: 5 },
+  { id: "equipe", nome: "Equipe", papeis: ["admin", "gerente"], modulo: "./modules/equipe.js" },
   { id: "usuarios", nome: "Usuários", papeis: ["admin"], modulo: "./modules/usuarios.js" },
 ];
 
@@ -50,6 +51,8 @@ async function iniciar() {
     return;
   }
   abrir(minhas.find((t) => `#${t.id}` === location.hash) || minhas[0], perfil);
+  // links internos (ex.: "Ver ajustes" no Início)
+  window.addEventListener("hashchange", () => { const t = minhas.find((x) => `#${x.id}` === location.hash); if (t) abrir(t, perfil); });
 }
 
 $("sair").addEventListener("click", async () => { await sair(); location.replace("index.html"); });

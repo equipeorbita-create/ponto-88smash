@@ -7,6 +7,7 @@ import { analisarDia, analisarMes, previstoNoDia, jornadaHoras, msDe, semana } f
 import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc } from "../js/core/cadastro.js";
 import { listaDoTablet, ultimoEfetivo, avaliarCadastro, carimbo, iniciais } from "../js/core/quiosque.js";
 import { mesesDisponiveis, nomeMes, montarMes, validarAjuste } from "../js/core/historico.js";
+import { situacaoHoje, contarCategorias, ordenarHoje, linhaFrequencia, csvEspelho, csvFrequencia, paraCSV } from "../js/core/equipe.js";
 import { distancia, consistente, reconhece, mediaDescritores, validoModelo } from "../js/core/facial.js";
 
 let ok = 0, falhou = 0;
@@ -203,6 +204,43 @@ t("validar ajuste", () => {
   assert.equal(validarAjuste({ tipo: "saida", dia: "2026-12-13", hora: "23:00", justificativa: "ab" }, agora).erro, "Explique o motivo (mínimo 3 letras).");
   const pend = [{ status: "pendente", tipo: "saida", ms: H("2026-12-13", "23:00") }];
   assert.match(validarAjuste({ tipo: "saida", dia: "2026-12-13", hora: "23:00", justificativa: "esqueci" }, agora, pend).erro, /já pediu/);
+});
+
+// equipe e início (Fase 5)
+t("situação de hoje", () => {
+  const ficha = { horaEntrada: "17:00", horaSaida: "23:00", dias: [0, 1, 2, 3, 4, 5, 6] };
+  const s = (regs, hm, extra = {}) => situacaoHoje({ registros: regs, ficha, agoraMs: H("2026-12-14", hm), ...extra });
+  assert.equal(s([], "16:00").cat, "aguardando");
+  assert.equal(s([], "17:30").cat, "nao_chegou");
+  assert.equal(s([], "23:30").cat, "falta");
+  assert.equal(s([], "18:00", { folgas: [{ data: "2026-12-14", tipo: "atestado" }] }).cat, "folga");
+  const t1 = s([{ id: "a", tipo: "entrada", ms: H("2026-12-14", "17:20") }, { id: "b", tipo: "intervalo_inicio", ms: H("2026-12-14", "19:00"), metodo: "senha" }], "19:30");
+  assert.equal(t1.cat, "intervalo"); assert.equal(t1.atrasoMin, 20); assert.equal(t1.semFacial, 1); assert.equal(Math.round(t1.segundos / 60), 100);
+  const t2 = s([{ id: "a", tipo: "entrada", ms: H("2026-12-14", "17:00") }, { id: "b", tipo: "saida", ms: H("2026-12-14", "23:00") }], "23:30");
+  assert.equal(t2.cat, "saiu"); assert.equal(t2.segundos, 6 * 3600);
+  const t3 = situacaoHoje({ registros: [{ id: "a", tipo: "entrada", ms: H("2026-12-13", "17:00") }], ficha: {}, agoraMs: H("2026-12-14", "12:00") });
+  assert.equal(t3.cat, "esquecido");
+  const t4 = situacaoHoje({ registros: [{ id: "a", tipo: "entrada", ms: H("2026-12-13", "22:00") }], ficha: {}, agoraMs: H("2026-12-14", "01:00") });
+  assert.equal(t4.cat, "trabalhando", "turno de ontem que passa da meia-noite"); assert.equal(t4.emAndamento, true);
+  const t5 = s([{ id: "a", tipo: "entrada", ms: H("2026-12-14", "17:00") }], "18:00", { edicoes: [{ id: "e", acao: "anular", registroId: "a", motivo: "errado", ms: 1 }] });
+  assert.equal(t5.cat, "nao_chegou", "registro anulado não conta");
+});
+t("contar e ordenar", () => {
+  const l = [{ nome: "B", cat: "saiu" }, { nome: "A", cat: "falta" }, { nome: "C", cat: "trabalhando" }];
+  assert.equal(contarCategorias(l).falta, 1);
+  assert.deepEqual(ordenarHoje(l).map((x) => x.nome), ["A", "C", "B"]);
+});
+t("frequência e CSV", () => {
+  const ficha = { horaEntrada: "17:00", horaSaida: "23:00", dias: [1, 2, 3, 4, 5, 6] };
+  const regs = [{ id: "a", tipo: "entrada", ms: H("2026-12-01", "17:15"), metodo: "senha" }, { id: "b", tipo: "saida", ms: H("2026-12-01", "23:30") }];
+  const l = linhaFrequencia({ nome: "Ana", uid: "u", registros: regs, edicoes: [], folgas: [], ficha, mes: "2026-12", agoraMs: H("2026-12-02", "10:00") });
+  assert.equal(l.presentes, 1); assert.equal(l.atrasos, 1); assert.equal(l.atrasoMin, 15); assert.equal(l.semFacial, 1); assert.equal(l.totalSegundos, 6.25 * 3600);
+  const csv = csvFrequencia("2026-12", [l]);
+  assert.ok(csv.startsWith("\uFEFF")); assert.match(csv, /Ana;6h15;/);
+  assert.equal(paraCSV([["=1+1", 'a;"b"']]), '\uFEFF\'=1+1;"a;""b"""');
+  const r = montarMes({ registros: regs, edicoes: [], folgas: [], ficha, mes: "2026-12", agoraMs: H("2026-12-02", "10:00") });
+  const e = csvEspelho("Ana", "2026-12", r);
+  assert.match(e, /01\/12\/2026;Ter;Entrada 17:15 \| Saída 23:30;6h15;Atraso;15/);
 });
 
 console.log(`\n${ok} testes ok, ${falhou} falharam.`);

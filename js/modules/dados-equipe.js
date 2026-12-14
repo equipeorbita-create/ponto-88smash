@@ -1,0 +1,43 @@
+// Leitura dos dados da equipe no Firestore (usado pelo Início e pela Equipe).
+import { collection, query, where, orderBy, getDocs, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { db } from "../firebase.js";
+import { BATEM_PONTO } from "../core/cadastro.js";
+
+const ms = (t) => (t?.toMillis ? t.toMillis() : null);
+export { ms };
+
+// Pessoas que batem ponto (com ou sem ativo), fichas, folgas e edições de todos, de uma vez.
+export async function carregarBase() {
+  const [us, fs, fo, es] = await Promise.all([
+    getDocs(collection(db, "usuarios")), getDocs(collection(db, "funcionarios")),
+    getDocs(collection(db, "folgas")), getDocs(collection(db, "ponto_edicoes")),
+  ]);
+  const pessoas = us.docs.map((d) => ({ uid: d.id, ...d.data() })).filter((u) => BATEM_PONTO.includes(u.papel))
+    .sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-BR"));
+  const fichas = new Map(fs.docs.map((d) => [d.id, d.data()]));
+  const folgas = fo.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const edicoes = es.docs.map((d) => { const x = d.data(); return { id: d.id, uid: x.uid, acao: x.acao, registroId: x.registroId, tipo: x.tipo, emNovo: ms(x.emNovo), motivo: x.motivo, porNome: x.porNome, ms: ms(x.em) || 0 }; });
+  return {
+    pessoas, fichas, folgas, edicoes,
+    fichaDe: (uid) => fichas.get(uid) || {},
+    folgasDe: (uid) => folgas.filter((f) => f.uid === uid),
+    edicoesDe: (uid) => edicoes.filter((e) => e.uid === uid),
+  };
+}
+
+export async function registrosPeriodo(uid, iniMs, fimMs) {
+  const s = await getDocs(query(collection(db, "ponto", uid, "registros"), where("em", ">=", Timestamp.fromMillis(iniMs)), where("em", "<", Timestamp.fromMillis(fimMs)), orderBy("em")));
+  return s.docs.map((d) => { const x = d.data(); return { id: d.id, tipo: x.tipo, ms: ms(x.em) ?? Date.now(), origem: x.origem, metodo: x.metodo, foto: x.foto || null }; });
+}
+
+export async function ajustesPendentes() {
+  const s = await getDocs(query(collection(db, "ajustes_ponto"), where("status", "==", "pendente")));
+  return s.docs.map((d) => ({ id: d.id, ...d.data(), ms: ms(d.data().em), criadoMs: ms(d.data().criadoEm) || 0 })).sort((a, b) => a.criadoMs - b.criadoMs);
+}
+
+export function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
+  const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: nome });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
