@@ -119,7 +119,8 @@ service cloud.firestore {
 
     // ---------- edições dos donos (imutáveis) ----------
     match /ponto_edicoes/{id} {
-      allow read: if ativo() && (resource.data.uid == request.auth.uid || ehOperacional());
+      // Fase 3: o tablet também lê, para saber o último registro valendo (ex.: um registro anulado pelo dono)
+      allow read: if (ativo() && (resource.data.uid == request.auth.uid || ehOperacional())) || ehQuiosque();
       allow create: if ehAdmin()
         && request.resource.data.uid is string
         && request.resource.data.uid != request.auth.uid

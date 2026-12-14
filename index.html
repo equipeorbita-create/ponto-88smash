@@ -34,5 +34,15 @@
     </form>
   </main>
   <script type="module" src="js/login.js"></script>
+  <script>
+    // Se o login.js não carregar (ex.: erro no js/firebase-config.js), mostra o aviso em vez de só recarregar a página.
+    document.getElementById("form").addEventListener("submit", function (e) {
+      if (window.loginPronto) return;
+      e.preventDefault();
+      var m = document.getElementById("msg");
+      m.className = "text-sm text-center min-h-[1.25rem] text-red-700";
+      m.textContent = "O sistema não carregou. Confira o arquivo js/firebase-config.js (precisa começar com: export const firebaseConfig) e recarregue com Ctrl+Shift+R.";
+    });
+  </script>
 </body>
 </html>

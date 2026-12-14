@@ -5,6 +5,7 @@ import { proximosTipos, esperaBatida, situacao, agruparTurnos, totalSegundos, di
 import { aplicarEdicoes, validarEdicao } from "../js/core/ponto-edicao.js";
 import { analisarDia, analisarMes, previstoNoDia, jornadaHoras, msDe, semana } from "../js/core/escala.js";
 import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc } from "../js/core/cadastro.js";
+import { listaDoTablet, ultimoEfetivo, avaliarCadastro, carimbo, iniciais } from "../js/core/quiosque.js";
 import { distancia, consistente, reconhece, mediaDescritores, validoModelo } from "../js/core/facial.js";
 
 let ok = 0, falhou = 0;
@@ -144,6 +145,31 @@ t("ordenar usuários e utilidades", () => {
   assert.deepEqual(l.map((x) => x.nome), ["Dono", "Zé", "Tablet", "Bia"]);
   const s = gerarSenha(); assert.equal(s.length, 8); assert.match(s, /^[a-z2-9]+$/);
   assert.equal(esc('<b>"x"</b>'), "&lt;b&gt;&quot;x&quot;&lt;/b&gt;");
+});
+
+// tablet (Fase 3)
+t("lista do tablet: só ativos que batem ponto, por nome", () => {
+  const l = listaDoTablet([{ nome: "Zé", papel: "funcionario", ativo: true }, { nome: "Ana", papel: "gerente", ativo: true }, { nome: "Dono", papel: "admin", ativo: true }, { nome: "Tablet", papel: "quiosque", ativo: true }, { nome: "Bia", papel: "funcionario", ativo: false }]);
+  assert.deepEqual(l.map((x) => x.nome), ["Ana", "Zé"]);
+});
+t("último efetivo respeita edições", () => {
+  const regs = [{ id: "a", tipo: "entrada", ms: 1000 }, { id: "b", tipo: "saida", ms: 2000 }];
+  assert.equal(ultimoEfetivo(regs).tipo, "saida");
+  assert.equal(ultimoEfetivo(regs, [{ id: "e", acao: "anular", registroId: "b", motivo: "errado", ms: 5 }]).tipo, "entrada");
+  assert.equal(ultimoEfetivo(regs, [{ id: "e", acao: "incluir", tipo: "entrada", emNovo: 3000, motivo: "esqueceu", ms: 5 }]).tipo, "entrada");
+  assert.equal(ultimoEfetivo([]), null);
+});
+t("cadastro do rosto", () => {
+  const a = (x, score = 0.9) => ({ descritor: Float32Array.from({ length: 128 }, () => x), score });
+  assert.equal(avaliarCadastro([a(0), a(0.01)]).ok, false, "poucas amostras");
+  assert.equal(avaliarCadastro([a(0), a(0.01), a(0.02, 0.5)]).ok, false, "uma de baixa qualidade");
+  const r = avaliarCadastro([a(0), a(0.01), a(0.02)]); assert.equal(r.ok, true); assert.equal(r.modelo.length, 128); assert.ok(Math.abs(r.modelo[0] - 0.01) < 1e-6);
+  const r2 = avaliarCadastro([a(0), a(0.01), a(0.02), a(0.5)]); assert.equal(r2.ok, true, "descarta a diferente"); assert.equal(r2.usadas, 3);
+  assert.equal(avaliarCadastro([a(0), a(0.1), a(0.2)]).ok, false, "amostras diferentes entre si");
+});
+t("carimbo e iniciais", () => {
+  assert.deepEqual(carimbo("Ana", "entrada", H("2026-12-14", "17:05")), ["Ana", "Entrada · 14/12/2026 17:05:00"]);
+  assert.equal(iniciais("ana maria souza"), "AM"); assert.equal(iniciais(""), "?");
 });
 
 console.log(`\n${ok} testes ok, ${falhou} falharam.`);
