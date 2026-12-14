@@ -1,7 +1,7 @@
 // CONFIGURAÇÃO DO SEU PROJETO FIREBASE.
 // Cole aqui os dados de Firebase Console > Configurações do projeto > Seus apps > Web (veja ATUALIZAR-FASE1.md).
 // Depois de preenchido, as próximas fases NUNCA vão trazer este arquivo de novo (para não apagar seus dados).
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyB5aXLkT__j50YB0HFPKjDToQF8YNygRlo",
   authDomain: "ponto-5dedd.firebaseapp.com",
   projectId: "ponto-5dedd",
