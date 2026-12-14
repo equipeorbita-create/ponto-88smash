@@ -39,5 +39,6 @@ export function erroAmigavel(e) {
   if (c.includes("network-request-failed") || c.includes("unavailable")) return "Sem internet. Verifique a conexão.";
   if (c.includes("permission-denied")) return "Sem permissão. Confira se as regras do Firestore foram publicadas.";
   if (c.includes("user-disabled")) return "Este acesso foi desativado.";
+  if (c.includes("admin-restricted-operation")) return "O Firebase está bloqueando a criação de contas. Firebase > Authentication > Configurações > Ações do usuário > marque “Ativar criação (inscrição)” e salve.";
   return "Algo deu errado. Tente de novo." + (c ? ` (${c})` : "");
 }
