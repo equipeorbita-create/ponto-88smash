@@ -41,14 +41,14 @@ if (!configurado) {
   $("form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const email = normalizarLogin($("email").value), pin = $("senha").value;
-    if (!email) return msg("Digite o seu usuário (ex.: bruno.lima) ou e-mail.");
+    if (!email) return msg("Digite o seu usuário (ex.: bruno.lima) ou o seu e-mail completo.");
     if (!pin) return msg(modoSenha ? "Digite a sua senha." : "Digite o seu PIN de 6 números.");
     $("entrar").disabled = true; msg("Entrando…", false);
     try {
       const { user } = await signInWithEmailAndPassword(auth, email, pin);
       await conferirEEntrar(user);
     } catch (e) {
-      msg(e?.code?.includes("invalid-credential") || e?.code?.includes("wrong-password") || e?.code?.includes("user-not-found") ? "Usuário ou PIN incorretos." : erroAmigavel(e));
+      msg(e?.code?.includes("invalid-credential") || e?.code?.includes("wrong-password") || e?.code?.includes("user-not-found") ? "Usuário/e-mail ou PIN incorretos." : erroAmigavel(e));
     } finally { $("entrar").disabled = false; }
   });
 
