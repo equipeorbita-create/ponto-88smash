@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 
 // Telas do sistema: quem vê cada uma e em que fase ela chega
 const TELAS = [
-  { id: "meu-ponto", nome: "Meu ponto", papeis: ["funcionario", "gerente"], fase: 4 },
+  { id: "meu-ponto", nome: "Meu ponto", papeis: ["funcionario", "gerente"], modulo: "./modules/meu-ponto.js" },
   { id: "equipe", nome: "Equipe", papeis: ["admin", "gerente"], fase: 5 },
   { id: "usuarios", nome: "Usuários", papeis: ["admin"], modulo: "./modules/usuarios.js" },
 ];

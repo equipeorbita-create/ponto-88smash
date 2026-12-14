@@ -6,6 +6,7 @@ import { aplicarEdicoes, validarEdicao } from "../js/core/ponto-edicao.js";
 import { analisarDia, analisarMes, previstoNoDia, jornadaHoras, msDe, semana } from "../js/core/escala.js";
 import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc } from "../js/core/cadastro.js";
 import { listaDoTablet, ultimoEfetivo, avaliarCadastro, carimbo, iniciais } from "../js/core/quiosque.js";
+import { mesesDisponiveis, nomeMes, montarMes, validarAjuste } from "../js/core/historico.js";
 import { distancia, consistente, reconhece, mediaDescritores, validoModelo } from "../js/core/facial.js";
 
 let ok = 0, falhou = 0;
@@ -170,6 +171,38 @@ t("cadastro do rosto", () => {
 t("carimbo e iniciais", () => {
   assert.deepEqual(carimbo("Ana", "entrada", H("2026-12-14", "17:05")), ["Ana", "Entrada · 14/12/2026 17:05:00"]);
   assert.equal(iniciais("ana maria souza"), "AM"); assert.equal(iniciais(""), "?");
+});
+
+// meu ponto (Fase 4)
+t("meses do seletor", () => {
+  const m = mesesDisponiveis(H("2026-12-14", "10:00"));
+  assert.equal(m.length, 60); assert.equal(m[0], "2026-12"); assert.equal(m[1], "2026-11"); assert.equal(m[12], "2025-12"); assert.equal(m[59], "2022-01");
+  assert.equal(nomeMes("2026-03"), "março de 2026");
+});
+t("montar mês com edições e virada da meia-noite", () => {
+  const ficha = { horaEntrada: "18:00", horaSaida: "02:00", dias: [1, 2, 3, 4, 5, 6] };
+  const regs = [
+    { id: "a", tipo: "entrada", ms: H("2026-11-30", "18:00") }, { id: "b", tipo: "saida", ms: H("2026-12-01", "02:00") }, // turno de novembro
+    { id: "c", tipo: "entrada", ms: H("2026-12-01", "18:20") }, { id: "d", tipo: "saida", ms: H("2026-12-02", "02:00") },
+    { id: "e", tipo: "entrada", ms: H("2026-12-02", "18:00") },
+  ];
+  const eds = [{ id: "x", acao: "incluir", tipo: "saida", emNovo: H("2026-12-03", "02:00"), motivo: "esqueceu", ms: 9 }, { id: "y", acao: "anular", registroId: "zzz", motivo: "outro mês", ms: 8 }];
+  const r = montarMes({ registros: regs, edicoes: eds, ficha, mes: "2026-12", agoraMs: H("2026-12-03", "12:00") });
+  const d1 = r.dias.find((d) => d.dia === "2026-12-01"), d2 = r.dias.find((d) => d.dia === "2026-12-02");
+  assert.equal(d1.status, "atraso"); assert.equal(d1.atrasoMin, 20); assert.equal(d1.segundos, 7 * 3600 + 40 * 60);
+  assert.equal(d2.status, "ok"); assert.equal(d2.segundos, 8 * 3600); assert.equal(d2.turnos[0].regs[1].incluido, true);
+  assert.equal(r.dias.length, 31); assert.ok(!r.dias.some((d) => d.dia === "2026-11-30"));
+  assert.equal(r.totalSegundos, 15 * 3600 + 40 * 60);
+});
+t("validar ajuste", () => {
+  const agora = H("2026-12-14", "10:00");
+  assert.equal(validarAjuste({ tipo: "saida", dia: "2026-12-13", hora: "23:00", justificativa: "esqueci" }, agora).ms, H("2026-12-13", "23:00"));
+  assert.equal(validarAjuste({ tipo: "x", dia: "2026-12-13", hora: "23:00", justificativa: "esqueci" }, agora).erro, "Escolha o tipo de registro.");
+  assert.equal(validarAjuste({ tipo: "saida", dia: "2026-12-14", hora: "11:00", justificativa: "esqueci" }, agora).erro, "O horário não pode estar no futuro.");
+  assert.match(validarAjuste({ tipo: "saida", dia: "2026-10-01", hora: "11:00", justificativa: "esqueci" }, agora).erro, /31 dias/);
+  assert.equal(validarAjuste({ tipo: "saida", dia: "2026-12-13", hora: "23:00", justificativa: "ab" }, agora).erro, "Explique o motivo (mínimo 3 letras).");
+  const pend = [{ status: "pendente", tipo: "saida", ms: H("2026-12-13", "23:00") }];
+  assert.match(validarAjuste({ tipo: "saida", dia: "2026-12-13", hora: "23:00", justificativa: "esqueci" }, agora, pend).erro, /já pediu/);
 });
 
 console.log(`\n${ok} testes ok, ${falhou} falharam.`);
