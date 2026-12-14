@@ -34,6 +34,11 @@ service cloud.firestore {
         && request.resource.data.ativo is bool
         // o dono não pode se desativar nem tirar o próprio papel de admin (evita ficar trancado fora)
         && (uid != request.auth.uid || (request.resource.data.ativo == true && request.resource.data.papel == 'admin'));
+      // a própria pessoa só pode marcar que criou o PIN dela (não muda nome, perfil nem "ativo")
+      allow update: if logado() && request.auth.uid == uid
+        && resource.data.ativo == true
+        && request.resource.data.pinDefinido == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinDefinido', 'pinEm']);
       allow delete: if false;
     }
 

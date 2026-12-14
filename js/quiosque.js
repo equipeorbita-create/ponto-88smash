@@ -11,7 +11,7 @@ import { TIPOS_PONTO, proximosTipos, esperaBatida, horaLocal, diaLocal } from ".
 import { LIMIAR, distancia, validoModelo, arred4 } from "./core/facial.js";
 import { listaDoTablet, ultimoEfetivo, avaliarCadastro, carimbo, iniciais, TERMO_TEXTO, TERMO_VERSAO } from "./core/quiosque.js";
 import { esc } from "./core/cadastro.js";
-import { tirarFoto, enviarFoto, fotoConfigurada } from "./foto.js";
+import { capturarFoto, enviarFoto, fotoConfigurada } from "./foto.js";
 import { icone, ICONE_TIPO, abrirModal, confirmar } from "./ui/ui.js";
 import { EMPRESA } from "./core/empresa.js";
 
@@ -182,12 +182,12 @@ async function escolher(p) {
 // ---------- 2) reconhecer o rosto ----------
 async function verificar() {
   const g = ++geracao;
-  mensagem("Olhe para a câmera", "Fique de frente, perto e com o rosto iluminado.", `<button class="${btnLinha}" data-a="senha">${icone("chave", "w-6 h-6")}Usar senha</button>${bVoltar}`);
+  mensagem("Olhe para a câmera", "Fique de frente, perto e com o rosto iluminado.", `<button class="${btnLinha}" data-a="senha">${icone("chave", "w-6 h-6")}Usar PIN</button>${bVoltar}`);
   mostrarCamera(true, "Ligando a câmera…");
-  try { await ligarCamera(); } catch { if (g === geracao) { desligarCamera(); telaSenha(false, "Câmera indisponível. Use a sua senha."); } return; }
+  try { await ligarCamera(); } catch { if (g === geracao) { desligarCamera(); telaSenha(false, "Câmera indisponível. Use o seu PIN."); } return; }
   let fa;
   try { $("camInfo").textContent = "Preparando o reconhecimento…"; fa = await carregarFace(); }
-  catch { if (g === geracao) telaSenha(false, "Não foi possível carregar o reconhecimento facial. Use a sua senha."); return; }
+  catch { if (g === geracao) telaSenha(false, "Não foi possível carregar o reconhecimento facial. Use o seu PIN."); return; }
   const fim = Date.now() + TEMPO_VERIFICAR;
   let melhor = Infinity;
   while (g === geracao && Date.now() < fim) {
@@ -203,40 +203,77 @@ async function verificar() {
   }
   if (g !== geracao) return;
   $("camInfo").textContent = melhor === Infinity ? "Nenhum rosto encontrado" : "Rosto não reconhecido";
-  mensagem("Não reconheci", "Fique de frente, perto da câmera e com o rosto bem iluminado. Ou use a sua senha.",
-    `<button class="${btnMarca}" data-a="tentar">${icone("atualizar", "w-6 h-6")}Tentar de novo</button><button class="${btnLinha}" data-a="senha">${icone("chave", "w-6 h-6")}Usar senha</button>${bVoltar}`, "rosto", "alerta");
+  mensagem("Não reconheci", "Fique de frente, perto da câmera e com o rosto bem iluminado. Ou use o seu PIN.",
+    `<button class="${btnMarca}" data-a="tentar">${icone("atualizar", "w-6 h-6")}Tentar de novo</button><button class="${btnLinha}" data-a="senha">${icone("chave", "w-6 h-6")}Usar PIN</button>${bVoltar}`, "rosto", "alerta");
 }
 
-// ---------- 3) senha (alternativa, e obrigatória para cadastrar o rosto) ----------
+// ---------- 3) PIN (alternativa ao rosto, e obrigatório para cadastrar o rosto) ----------
+// Teclado numérico grande na tela (o PIN tem 6 números). "Usar teclado" serve para quem ainda tem senha antiga com letras.
 function telaSenha(cadastro, aviso = "") {
   ++geracao;
   const p = sess.pessoa;
-  mostrar(`<form id="fSenha" class="mx-auto w-full max-w-lg rounded-3xl bg-white p-8 text-center shadow-cartao ring-1 ring-stone-200" autocomplete="off">
-    <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-marca-50 text-marca">${icone("cadeado", "w-8 h-8")}</div>
-    <h2 class="text-3xl font-semibold text-stone-900">${esc(p.nome.split(" ")[0])}, digite sua senha</h2>
-    ${cadastro ? `<p class="mt-2 text-lg text-stone-700">Você ainda não tem o rosto cadastrado. Depois da senha, explicamos como funciona.</p>` : ""}
-    ${aviso ? `<p class="mt-3 rounded-xl bg-amber-50 p-3 text-lg text-amber-950">${esc(aviso)}</p>` : ""}
-    <label for="senha" class="sr-only">Senha</label>
-    <input id="senha" type="password" autocomplete="off" class="mt-6 w-full rounded-2xl border-2 border-stone-300 px-4 py-4 text-center text-2xl tracking-widest focus:border-marca focus:outline-none focus:ring-4 focus:ring-marca/20" />
-    <p id="sMsg" class="mt-2 min-h-[1.75rem] text-lg text-red-700" role="alert"></p>
-    <div class="mt-3 flex flex-wrap justify-center gap-3"><button type="button" class="${btnLinha}" data-a="voltar">${icone("esquerda", "w-6 h-6")}Voltar</button><button class="${btnMarca} min-w-[12rem]" id="sOk">Confirmar</button></div>
+  let pin = "", modoTexto = false, enviando = false;
+  const tecla = (rot, extra = "", aria = "") => `<button type="button" data-tecla="${rot}" ${aria ? `aria-label="${aria}"` : ""} class="flex min-h-[72px] items-center justify-center rounded-2xl bg-stone-100 text-3xl font-semibold text-stone-900 transition active:scale-95 active:bg-stone-200 ${extra}">${rot === "<" ? icone("esquerda", "w-7 h-7") : rot}</button>`;
+  mostrar(`<form id="fSenha" class="mx-auto w-full max-w-md rounded-3xl bg-white p-6 text-center shadow-cartao ring-1 ring-stone-200 sm:p-8" autocomplete="off">
+    <span class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-marca font-titulo text-3xl tracking-wide text-white" aria-hidden="true">${esc(iniciais(p.nome))}</span>
+    <h2 class="mt-3 text-2xl font-semibold text-stone-900">${esc(p.nome.split(" ")[0])}, digite seu PIN</h2>
+    ${cadastro ? `<p class="mt-1 text-base text-stone-700">Você ainda não tem o rosto cadastrado. Depois do PIN, explicamos como funciona.</p>` : ""}
+    ${aviso ? `<p class="mt-3 rounded-xl bg-amber-50 p-3 text-base text-amber-950">${esc(aviso)}</p>` : ""}
+    <div id="pontos" class="mt-5 flex justify-center gap-3" aria-live="polite" aria-label="0 de 6 números digitados">${Array.from({ length: 6 }, () => '<span class="h-4 w-4 rounded-full border-2 border-stone-400"></span>').join("")}</div>
+    <label for="senhaTexto" class="sr-only">Senha</label>
+    <input id="senhaTexto" type="password" autocomplete="off" hidden class="mt-5 w-full rounded-2xl border-2 border-stone-300 px-4 py-4 text-center text-2xl focus:border-marca focus:outline-none focus:ring-4 focus:ring-marca/20" />
+    <p id="sMsg" class="mt-3 min-h-[1.75rem] text-lg text-red-700" role="alert"></p>
+    <div id="teclado" class="mt-2 grid grid-cols-3 gap-3">
+      ${["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => tecla(n)).join("")}
+      <button type="button" data-a="voltar" class="flex min-h-[72px] items-center justify-center rounded-2xl text-base font-medium text-stone-700 active:bg-stone-100">Voltar</button>
+      ${tecla("0")}${tecla("<", "", "Apagar")}
+    </div>
+    <div id="acoesTexto" hidden class="mt-4 flex flex-wrap justify-center gap-3"><button type="button" class="${btnLinha}" data-a="voltar">Voltar</button><button class="${btnMarca} min-w-[10rem]" id="sOk">Confirmar</button></div>
+    <button type="button" id="modoTexto" class="mt-4 min-h-[44px] text-base font-medium text-marca underline">Minha senha antiga tem letras</button>
   </form>`);
-  $("senha").focus();
-  $("fSenha").onsubmit = async (ev) => {
-    ev.preventDefault();
-    const senha = $("senha").value;
-    if (!senha) return;
-    $("sOk").disabled = true; $("sMsg").textContent = "Conferindo…";
+  const pontos = () => {
+    $("pontos").innerHTML = Array.from({ length: 6 }, (_, i) => `<span class="h-4 w-4 rounded-full ${i < pin.length ? "bg-marca" : "border-2 border-stone-400"}"></span>`).join("");
+    $("pontos").setAttribute("aria-label", `${pin.length} de 6 números digitados`);
+  };
+  const conferir = async (segredo) => {
+    if (enviando) return;
+    enviando = true; $("sMsg").className = "mt-3 min-h-[1.75rem] text-lg text-stone-700"; $("sMsg").textContent = "Conferindo…";
     try {
       const { authP } = secundario();
-      const cred = await signInWithEmailAndPassword(authP, p.email, senha);
+      const cred = await signInWithEmailAndPassword(authP, p.email, segredo);
       if (cred.user.uid !== p.uid) throw { code: "auth/invalid-credential" };
       if (cadastro) return telaTermo(); // continua logado para gravar o rosto como a própria pessoa
       await sairPessoa();
       sess.metodo = "senha"; sess.distancia = null;
       escolherTipo();
-    } catch (e) { $("sOk").disabled = false; $("sMsg").textContent = erroAmigavel(e); $("senha").value = ""; $("senha").focus(); }
+    } catch (e) {
+      enviando = false; pin = ""; pontos(); $("senhaTexto").value = "";
+      $("sMsg").className = "mt-3 min-h-[1.75rem] text-lg text-red-700";
+      $("sMsg").textContent = e?.code?.includes("invalid-credential") || e?.code?.includes("wrong-password") ? "PIN incorreto. Tente de novo." : erroAmigavel(e);
+      $("pontos").animate?.([{ transform: "translateX(-8px)" }, { transform: "translateX(8px)" }, { transform: "none" }], { duration: 250 });
+    }
   };
+  const digitar = (t) => {
+    if (enviando) return;
+    if (t === "<") pin = pin.slice(0, -1);
+    else if (pin.length < 6) pin += t;
+    pontos();
+    if (pin.length === 6) conferir(pin);
+  };
+  $("teclado").addEventListener("click", (e) => { const b = e.target.closest("[data-tecla]"); if (b) digitar(b.dataset.tecla); });
+  const teclaFisica = (e) => {
+    if (!$("fSenha")) return document.removeEventListener("keydown", teclaFisica);
+    if (modoTexto) return;
+    if (/^\d$/.test(e.key)) digitar(e.key); else if (e.key === "Backspace") digitar("<");
+  };
+  document.addEventListener("keydown", teclaFisica);
+  $("modoTexto").onclick = () => {
+    modoTexto = !modoTexto;
+    $("teclado").hidden = modoTexto; $("pontos").hidden = modoTexto; $("senhaTexto").hidden = !modoTexto; $("acoesTexto").hidden = !modoTexto;
+    $("modoTexto").textContent = modoTexto ? "Usar o teclado de PIN" : "Minha senha antiga tem letras";
+    if (modoTexto) $("senhaTexto").focus();
+  };
+  $("fSenha").onsubmit = (ev) => { ev.preventDefault(); if (modoTexto && $("senhaTexto").value) conferir($("senhaTexto").value); };
 }
 
 // ---------- 4) termo de consentimento ----------
@@ -246,7 +283,7 @@ function telaTermo() {
       <h2 class="text-2xl font-semibold text-stone-900">Ponto pelo rosto: termo de consentimento</h2></div>
     <ul class="mt-5 max-h-[45vh] list-disc space-y-2.5 overflow-y-auto pl-6 text-lg text-stone-800">${TERMO_TEXTO.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
     <div class="mt-7 flex flex-wrap justify-center gap-3">
-      <button class="${btnLinha}" data-a="recuso">Não aceito (usar só senha)</button>
+      <button class="${btnLinha}" data-a="recuso">Não aceito (usar só o PIN)</button>
       <button class="${btnMarca}" data-a="aceito">${icone("ok", "w-6 h-6")}Aceito e quero cadastrar</button>
     </div></div>`);
 }
@@ -256,7 +293,7 @@ async function cadastrar() {
   const g = ++geracao;
   mensagem("Cadastro do rosto", "Fique parado, de frente, olhando para a câmera.", bVoltar, "rosto");
   mostrarCamera(true, "Ligando a câmera…");
-  const pular = async (txt) => { await sairPessoa(); sess.metodo = "senha"; mensagem("Cadastro não concluído", esc(txt) + " Você pode registrar agora com a senha.", `<button class="${btnMarca}" data-a="tipoSenha">Continuar</button>`, "alerta", "alerta"); tela.querySelector("[data-a=tipoSenha]").onclick = () => escolherTipo(); };
+  const pular = async (txt) => { await sairPessoa(); sess.metodo = "senha"; mensagem("Cadastro não concluído", esc(txt) + " Você pode registrar agora com o PIN.", `<button class="${btnMarca}" data-a="tipoSenha">Continuar</button>`, "alerta", "alerta"); tela.querySelector("[data-a=tipoSenha]").onclick = () => escolherTipo(); };
   try { await ligarCamera(); } catch { if (g === geracao) { desligarCamera(); pular("Câmera indisponível."); } return; }
   let fa;
   try { $("camInfo").textContent = "Preparando…"; fa = await carregarFace(); } catch { if (g === geracao) pular("Não carregou o reconhecimento facial."); return; }
@@ -273,7 +310,7 @@ async function cadastrar() {
   const res = avaliarCadastro(amostras);
   if (!res.ok) {
     $("camInfo").textContent = "Não deu certo";
-    mensagem("Vamos tentar de novo?", esc(res.motivo), `<button class="${btnLinha}" data-a="recuso">Pular (usar senha)</button><button class="${btnMarca}" data-a="recadastrar">${icone("atualizar", "w-6 h-6")}Tentar de novo</button>`, "rosto", "alerta");
+    mensagem("Vamos tentar de novo?", esc(res.motivo), `<button class="${btnLinha}" data-a="recuso">Pular (usar PIN)</button><button class="${btnMarca}" data-a="recadastrar">${icone("atualizar", "w-6 h-6")}Tentar de novo</button>`, "rosto", "alerta");
     return;
   }
   $("camInfo").textContent = "Salvando…";
@@ -299,7 +336,7 @@ function escolherTipo(aviso = "") {
     <span class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-marca font-titulo text-4xl tracking-wide text-white" aria-hidden="true">${esc(iniciais(sess.pessoa.nome))}</span>
     <h2 class="mt-3 text-3xl font-semibold text-stone-900">${esc(sess.pessoa.nome)}</h2>
     <p class="mt-1 text-lg text-stone-600">${ult}</p>
-    ${sess.metodo === "senha" ? `<p class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-base font-medium text-amber-900 ring-1 ring-amber-200">${icone("chave", "w-4 h-4")}Registro sem facial (senha)</p>` : sess.metodo ? `<p class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1 text-base font-medium text-green-900 ring-1 ring-green-200">${icone("ok", "w-4 h-4")}Rosto reconhecido</p>` : ""}
+    ${sess.metodo === "senha" ? `<p class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-base font-medium text-amber-900 ring-1 ring-amber-200">${icone("chave", "w-4 h-4")}Registro sem facial (PIN)</p>` : sess.metodo ? `<p class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-1 text-base font-medium text-green-900 ring-1 ring-green-200">${icone("ok", "w-4 h-4")}Rosto reconhecido</p>` : ""}
     <p class="mt-6 text-lg font-medium text-stone-800">O que você vai registrar?</p>
     <div class="mt-3 grid gap-3 ${tipos.length > 1 ? "sm:grid-cols-2" : ""}">
       ${tipos.map((t, i) => `<button data-a="tipo" data-tipo="${t}" class="${i === 0 ? btnMarca : btnLinha} min-h-[96px] text-2xl">${icone(ICONE_TIPO[t], "w-8 h-8")}${TIPOS_PONTO[t]}</button>`).join("")}
@@ -316,21 +353,23 @@ async function registrar(tipo) {
   const p = sess.pessoa, agora = Date.now();
   mensagem("Registrando…", `${TIPOS_PONTO[tipo]}`, "", "relogio");
   // foto de evidência (não trava o ponto se falhar)
-  let foto = null, fotoErro = fotoConfigurada() ? null : "nao_configurado";
+  let foto = null, fotoInfo = null, fotoErro = fotoConfigurada() ? null : "nao_configurado";
   if (fotoConfigurada()) {
     try {
       if (!stream) { mostrarCamera(true, "Foto de conferência…"); await ligarCamera(); await espera(700); }
       mensagem("Registrando…", `${TIPOS_PONTO[tipo]} · enviando a foto de conferência…`, "", "camera");
-      const base64 = tirarFoto(video, carimbo(p.nome, tipo, agora));
-      const r = await enviarFoto({ idToken: await auth.currentUser.getIdToken(), base64, nome: p.nome, tipo, dia: diaLocal(agora), hora: horaLocal(agora, true) });
-      if (r?.ok) foto = r.url; else { fotoErro = [r?.erro || "desconhecido", r?.recebido, r?.detalhe].filter(Boolean).join(" "); console.warn("foto não enviada", r); }
+      const capt = await capturarFoto(video, carimbo(p.nome, tipo, agora)); // comprimida (≈40 KB) + hash SHA-256
+      const r = await enviarFoto({ idToken: await auth.currentUser.getIdToken(), foto: capt, nome: p.nome, tipo, dia: diaLocal(agora), hora: horaLocal(agora, true) });
+      if (r?.ok) { foto = r.url; fotoInfo = { fotoId: r.id, fotoHash: r.hash || capt.hash, fotoBytes: capt.bytes, fotoMime: capt.mime }; }
+      else { fotoErro = [r?.erro || "desconhecido", r?.recebido, r?.detalhe].filter(Boolean).join(" "); console.warn("foto não enviada", r); }
     } catch (e) { fotoErro = String(e?.message || e); console.warn("foto", e); }
   }
   try {
+    // no banco vai só a referência da foto (id no Drive + hash + tamanho), nunca a imagem
     const ref = await addDoc(collection(db, "ponto", p.uid, "registros"), {
       tipo, em: serverTimestamp(), origem: "quiosque",
       metodo: sess.metodo, verificacao: sess.metodo, distancia: sess.distancia ?? null,
-      foto, semFoto: !foto, ...(fotoErro ? { fotoErro: String(fotoErro).slice(0, 200) } : {}), por: p.uid, porNome: p.nome, quiosque: tablet.uid,
+      foto, ...(fotoInfo || {}), semFoto: !foto, ...(fotoErro ? { fotoErro: String(fotoErro).slice(0, 200) } : {}), por: p.uid, porNome: p.nome, quiosque: tablet.uid,
     });
     desligarCamera();
     mostrar(`<div class="mx-auto w-full max-w-2xl overflow-hidden rounded-3xl bg-white text-center shadow-cartao ring-1 ring-stone-200">
@@ -340,7 +379,7 @@ async function registrar(tipo) {
         <p class="mt-1 text-2xl text-stone-800">${esc(p.nome)}</p>
         <p class="mt-3 text-xl text-stone-700">${TIPOS_PONTO[tipo]} às</p>
         <p class="font-titulo text-7xl leading-none tracking-wide text-marca tabular-nums">${horaLocal(Date.now())}</p>
-        ${sess.metodo === "senha" ? '<p class="mt-3 text-base text-stone-600">Registro sem facial (senha)</p>' : ""}
+        ${sess.metodo === "senha" ? '<p class="mt-3 text-base text-stone-600">Registro sem facial (PIN)</p>' : ""}
         ${foto ? "" : `<p class="mt-3 rounded-xl bg-red-50 p-2 text-base text-red-800">Sem foto de conferência: ${esc(motivoFoto(fotoErro))}</p>`}
         <p class="mt-4 text-base text-stone-600">Comprovante: código <b class="font-mono">${ref.id.slice(0, 8)}</b> · veja em “Meu ponto” no celular</p>
       </div>

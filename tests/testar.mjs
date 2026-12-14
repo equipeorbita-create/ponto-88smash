@@ -4,11 +4,12 @@ import { diaSemana, somaDias } from "../js/core/rotinas.js";
 import { proximosTipos, esperaBatida, situacao, agruparTurnos, totalSegundos, diaLocal, fmtHoras, inicioMesMs, fimMesMs } from "../js/core/ponto.js";
 import { aplicarEdicoes, validarEdicao } from "../js/core/ponto-edicao.js";
 import { analisarDia, analisarMes, previstoNoDia, jornadaHoras, msDe, semana, escalaSemanal, resumoEscala, temEscala } from "../js/core/escala.js";
-import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc, validarTrocaSenha } from "../js/core/cadastro.js";
+import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc, validarTrocaSenha, normalizarLogin, usuarioDoEmail, loginSugerido, validarPin, gerarPin, validarTrocaPin } from "../js/core/cadastro.js";
 import { listaDoTablet, ultimoEfetivo, avaliarCadastro, carimbo, iniciais } from "../js/core/quiosque.js";
 import { mesesDisponiveis, nomeMes, montarMes, validarAjuste } from "../js/core/historico.js";
 import { situacaoHoje, contarCategorias, ordenarHoje, linhaFrequencia, csvEspelho, csvFrequencia, paraCSV } from "../js/core/equipe.js";
 import { segundosNoturnos, noturnoFicto, intervaloExigido, feriadosNacionais, feriadosDoMes, analisarLegal, textoComprovante } from "../js/core/legal.js";
+import { escolherQualidade, hexDeBytes, idDaFoto, tamanhoLegivel } from "../js/core/foto-pura.js";
 import { distancia, consistente, reconhece, mediaDescritores, validoModelo } from "../js/core/facial.js";
 
 let ok = 0, falhou = 0;
@@ -122,13 +123,31 @@ t("facial", () => {
 });
 
 // cadastro (Fase 2)
-t("validar usuário", () => {
-  assert.equal(validarUsuario({ nome: "Ana", email: "ana@x.com", papel: "funcionario", senha: "abc123" }), null);
-  assert.equal(validarUsuario({ nome: "A", email: "ana@x.com", papel: "funcionario", senha: "abc123" }), "Informe o nome (mínimo 2 letras).");
-  assert.equal(validarUsuario({ nome: "Ana", email: "ana", papel: "funcionario", senha: "abc123" }), "E-mail inválido.");
-  assert.equal(validarUsuario({ nome: "Ana", email: "ana@x.com", papel: "chefe", senha: "abc123" }), "Escolha o perfil.");
-  assert.equal(validarUsuario({ nome: "Ana", email: "ana@x.com", papel: "funcionario", senha: "123" }), "A senha precisa ter pelo menos 6 caracteres.");
-  assert.equal(validarUsuario({ nome: "Ana", papel: "gerente" }, false), null, "edição não exige e-mail/senha");
+t("validar usuário (login + PIN)", () => {
+  assert.equal(validarUsuario({ nome: "Ana", login: "ana", papel: "funcionario", pin: "482913" }), null);
+  assert.equal(validarUsuario({ nome: "A", login: "ana", papel: "funcionario", pin: "482913" }), "Informe o nome (mínimo 2 letras).");
+  assert.match(validarUsuario({ nome: "Ana", login: "a b", papel: "funcionario", pin: "482913" }), /Usuário inválido/);
+  assert.equal(validarUsuario({ nome: "Ana", login: "ana", papel: "chefe", pin: "482913" }), "Escolha o perfil.");
+  assert.equal(validarUsuario({ nome: "Ana", login: "ana", papel: "funcionario", pin: "123456" }), "PIN muito fácil de adivinhar (ex.: 123456, 000000). Escolha outro.");
+  assert.match(validarUsuario({ nome: "Tablet", login: "tablet", papel: "quiosque", pin: "curta" }), /tablet precisa/);
+  assert.equal(validarUsuario({ nome: "Ana", papel: "gerente" }, false), null, "edição não exige login/PIN");
+});
+t("login com usuário curto ou e-mail", () => {
+  assert.equal(normalizarLogin(" Bruno.Lima "), "bruno.lima@ponto88smash.app");
+  assert.equal(normalizarLogin("joão"), "joao@ponto88smash.app");
+  assert.equal(normalizarLogin("ana@gmail.com"), "ana@gmail.com");
+  assert.equal(normalizarLogin("ab"), null); assert.equal(normalizarLogin("com espaço"), null);
+  assert.equal(usuarioDoEmail("bruno@ponto88smash.app"), "bruno"); assert.equal(usuarioDoEmail("ana@gmail.com"), "ana@gmail.com");
+  assert.equal(loginSugerido("Carla Mendes da Silva"), "carla.silva"); assert.equal(loginSugerido("José"), "jose");
+});
+t("PIN de 6 números", () => {
+  assert.equal(validarPin("4829"), "O PIN tem exatamente 6 números.");
+  assert.equal(validarPin("48291a"), "O PIN tem exatamente 6 números.");
+  for (const f of ["000000", "123456", "654321", "345678", "123123", "111111"]) assert.ok(validarPin(f), `${f} é fraco`);
+  assert.equal(validarPin("482913"), null);
+  for (let i = 0; i < 50; i++) { const p = gerarPin(); assert.equal(validarPin(p), null, p); }
+  assert.equal(validarTrocaPin({ atual: "senhaantiga", nova: "482913", repetir: "482913" }), null);
+  assert.equal(validarTrocaPin({ atual: "x", nova: "482913", repetir: "482914" }), "A confirmação não é igual ao novo PIN.");
 });
 t("ficha: escala vazia é permitida (horário a definir)", () => {
   const f = normalizarFicha({ cargo: " Chapeiro ", jornada: "", escala: {} });
@@ -328,6 +347,21 @@ t("trabalhou na folga sem lançamento: conta como extra e avisa", () => {
   assert.equal(r.status, "extra"); assert.equal(r.foraEscala, true); assert.equal(r.extraMin, 240);
   // sem escala nenhuma definida: não dá para dizer que é extra
   assert.equal(analisarDia({ ficha: {}, turnos: tr, dia: "2026-12-15", agoraMs: H("2026-12-16", "10:00") }).status, "sem_escala");
+});
+// foto comprimida + hash
+{
+  const tamanhos = { 0.72: 61000, 0.62: 47000, 0.52: 38000, 0.42: 30000, 0.34: 26000 };
+  const r = await escolherQualidade(async (q) => ({ size: tamanhos[q], q }), 40000);
+  t("foto: para em 0,52 (38 KB)", () => assert.equal(r.q, 0.52));
+  const r2 = await escolherQualidade(async (q) => ({ size: 90000, q }), 40000);
+  t("foto: se nada couber, usa a menor", () => assert.equal(r2.q, 0.34));
+}
+t("foto: hash em hexadecimal e id do Drive", () => {
+  assert.equal(hexDeBytes(new Uint8Array([0, 15, 255, 16])), "000fff10");
+  assert.equal(idDaFoto({ fotoId: "abc123xyz789" }), "abc123xyz789");
+  assert.equal(idDaFoto({ foto: "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=drivesdk" }), "1AbCdEfGhIjKlMnOp");
+  assert.equal(idDaFoto({}), null);
+  assert.equal(tamanhoLegivel(38912), "38 KB"); assert.equal(tamanhoLegivel(5300), "5,2 KB");
 });
 console.log(`\n${ok} testes ok, ${falhou} falharam.`);
 process.exit(falhou ? 1 : 0);

@@ -21,7 +21,7 @@
   const docs = {}, contas = {};
   for (const p of pessoas) {
     contas[p.uid] = { email: p.email };
-    docs[`usuarios/${p.uid}`] = { nome: p.nome, email: p.email, papel: p.papel, ativo: p.ativo };
+    docs[`usuarios/${p.uid}`] = { nome: p.nome, email: p.email, papel: p.papel, ativo: p.ativo, pinDefinido: p.uid !== "f3" };
     if (p.ficha) docs[`funcionarios/${p.uid}`] = { nome: p.nome, ...p.ficha };
   }
   let n = 0;
@@ -66,5 +66,11 @@
   docs["biometria/f2"] = { descritor: Array.from({ length: 128 }, (_, i) => Math.sin(i) / 10), versao: 1 };
   docs["consentimentos/f2"] = { aceito: true, cadastrada: true, versao: "v1", metodo: "tablet", nome: "Carla Mendes", em: ts(agora - 30 * DIA) };
 
+  // fotos de conferência: as do tablet ganham id no Drive e impressão digital (o script simulado devolve a imagem)
+  for (const [k, d] of Object.entries(docs)) {
+    if (!k.startsWith("ponto/") || d.origem !== "quiosque") continue;
+    const id = "demo" + k.split("/").pop();
+    d.fotoId = id; d.foto = `https://drive.google.com/file/d/${id}/view`; d.fotoHash = "a3f1" + id.padEnd(60, "0").slice(0, 60); d.fotoBytes = 31000 + (id.length * 977) % 9000;
+  }
   window.__DEMO = { docs, contas };
 })();

@@ -3,6 +3,8 @@ em larguras de computador e celular. Salva capturas em docs/ux-ui-review/ e apon
 (rolagem lateral, erros no console). Uso:  python3 tests/visual/capturar.py [filtro]
 """
 import http.server, socketserver, threading, os, sys, json, functools
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import script_simulado
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -62,8 +64,9 @@ def rodar(filtro=""):
                 ctx = nav.new_context(viewport={"width": w, "height": h}, device_scale_factor=1, locale="pt-BR", timezone_id="America/Fortaleza",
                                       permissions=["camera"])
                 ctx.add_init_script(DEMO + (f"\nglobalThis.__demoLogado = {json.dumps(uid)};" if uid else ""))
+                ctx.route("https://script.google.com/**", script_simulado.responder)
                 ctx.route("https://www.gstatic.com/firebasejs/**", lambda r: r.fulfill(status=200, content_type="text/javascript", body=STUB))
-                ctx.route(lambda url: not url.startswith("https://www.gstatic.com/firebasejs/") and not url.startswith(f"http://127.0.0.1:{PORTA}") and not url.startswith("data:") and not url.startswith("blob:"), lambda r: r.abort())
+                ctx.route(lambda url: not url.startswith("https://script.google.com/") and not url.startswith("https://www.gstatic.com/firebasejs/") and not url.startswith(f"http://127.0.0.1:{PORTA}") and not url.startswith("data:") and not url.startswith("blob:"), lambda r: r.abort())
                 pg = ctx.new_page()
                 erros = []
                 pg.on("console", lambda m: erros.append(m.text) if m.type == "error" else None)

@@ -12,7 +12,7 @@ export const TERMO_TEXTO = [
   "Para quê: identificar você no tablet de ponto da loja e evitar que alguém registre o ponto no seu lugar. O código não é compartilhado com ninguém.",
   `Foto de conferência: a cada registro no tablet (para todos, com ou sem rosto cadastrado) é tirada uma foto, guardada em pasta privada da empresa no Google Drive, com acesso só dos donos. As fotos são apagadas automaticamente depois de ${GUARDA_ANOS} anos.`,
   "Onde ficam: nos serviços do Google (Firebase e Google Drive), que podem usar servidores fora do Brasil.",
-  "Seus direitos: você pode recusar e usar só a senha, sem nenhum prejuízo, e pode revogar a qualquer momento em “Meu ponto” ou pedindo aos donos. O código do rosto também é apagado quando você sai da empresa.",
+  "Seus direitos: você pode recusar e usar só o PIN, sem nenhum prejuízo, e pode revogar a qualquer momento em “Meu ponto” ou pedindo aos donos. O código do rosto também é apagado quando você sai da empresa.",
   "Base legal (LGPD, Lei 13.709/2018, art. 11): o seu consentimento e a prevenção à fraude na identificação.",
 ];
 

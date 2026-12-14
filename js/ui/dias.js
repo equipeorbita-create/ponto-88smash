@@ -6,6 +6,7 @@ import { STATUS_DIA } from "../core/historico.js";
 import { NOMES_DIAS, diaSemana } from "../core/rotinas.js";
 import { esc } from "../core/cadastro.js";
 import { icone } from "./ui.js";
+import { idDaFoto } from "../core/foto-pura.js";
 
 export const SELO_STATUS = { ok: "selo-ok", atraso: "selo-alerta", falta: "selo-erro", nao_chegou: "selo-erro", aguardando: "selo-neutro", folga: "selo-info", extra: "selo-marca" };
 const CURTO = { entrada: "Entrada", intervalo_inicio: "Intervalo", intervalo_fim: "Volta", saida: "Saída" };
@@ -22,7 +23,7 @@ function chip(x, { editavel, comprovante }) {
   return `<span ${acao} class="chip ${x.editado ? "chip-editado" : ""} ${acao ? "cursor-pointer hover:border-marca" : ""}">
     <span class="text-stone-600">${CURTO[x.tipo]}</span> <b class="tabular-nums">${horaLocal(x.ms)}</b>
     ${marcas.length ? `<span class="text-xs text-stone-600">· ${esc(marcas.join(" · "))}</span>` : ""}
-    ${x.foto ? `<a href="${esc(x.foto)}" target="_blank" rel="noopener" class="text-stone-600 hover:text-marca" aria-label="Foto de conferência" title="Foto de conferência">${icone("camera", "w-4 h-4")}</a>` : ""}</span>`;
+    ${editavel && idDaFoto(x) ? `<span class="text-stone-500" title="Tem foto de conferência">${icone("camera", "w-4 h-4")}</span>` : ""}</span>`;
 }
 
 // r: resultado de analisarLegal(montarMes(...)). opções: editavel (dono), comprovante (funcionário), mostrarFuturo
@@ -53,6 +54,7 @@ export function listaDias(r, { editavel = false, comprovante = false } = {}) {
           <span class="text-lg font-semibold leading-none tabular-nums">${d.dia.slice(8)}</span><span class="text-sm text-stone-600">${NOMES_DIAS[diaSemana(d.dia)]}</span>${d.dia === hoje ? '<span class="text-xs font-medium">· hoje</span>' : ""}
         </div>
         <span class="flex-1"></span>
+        ${editavel && regs.some((x) => idDaFoto(x)) ? `<button data-fotos="${d.dia}" class="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-marca hover:bg-marca-50" aria-label="Ver fotos de ${d.dia.split("-").reverse().join("/")}">${icone("camera", "w-4 h-4")}Fotos</button>` : ""}
         ${d.segundos ? `<span class="font-semibold tabular-nums">${fmtHoras(d.segundos)}</span>` : ""}
         ${st ? `<span class="${SELO_STATUS[d.status] || "selo-neutro"}">${st}</span>` : ""}
       </div>

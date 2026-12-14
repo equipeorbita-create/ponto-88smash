@@ -9,6 +9,12 @@
   <title>Ponto 88 Smash · Tablet</title>
   <link rel="icon" href="img/icone.png" />
   <link rel="stylesheet" href="css/app.css" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Ponto 88" />
+  <script type="module" src="js/pwa.js"></script>
   <style>
     body { -webkit-user-select: none; user-select: none; touch-action: manipulation; }
     #video { transform: scaleX(-1); } /* espelho, como selfie */
@@ -40,6 +46,7 @@
     <p id="avisoFoto" class="flex items-center gap-2"></p>
     <button id="privTablet" class="min-h-[44px] rounded-lg px-2 font-medium text-marca underline">Como usamos seus dados</button>
     <span class="flex-1"></span>
+    <button data-instalar hidden class="min-h-[44px] rounded-lg px-2 font-medium text-marca underline">Instalar como app</button>
     <button id="sairTablet" class="min-h-[44px] rounded-lg px-2 text-sm text-stone-600 underline">Sair do tablet</button>
   </footer>
 

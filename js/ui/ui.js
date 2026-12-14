@@ -69,14 +69,14 @@ export function toast(texto, tipo = "ok", ms = 3500) {
 
 // ---------- modal genérico ----------
 // abrirModal({ titulo, subtitulo, corpo (html), acoes: [{valor, texto, classe}], aoEnviar(form, valor) -> string de erro | void })
-export function abrirModal({ titulo, subtitulo = "", corpo = "", acoes = [], aoEnviar, largura = "" }) {
+export function abrirModal({ titulo, subtitulo = "", corpo = "", acoes = [], aoEnviar, largura = "", fixo = false }) {
   const d = document.createElement("dialog");
   d.className = `modal ${largura}`;
   d.setAttribute("aria-labelledby", "modal-titulo");
   d.innerHTML = `<form method="dialog" novalidate>
       <div class="modal-cabeca">
         <div class="flex-1 min-w-0"><h2 id="modal-titulo" class="text-lg font-semibold">${titulo}</h2>${subtitulo ? `<p class="subtitulo mt-0.5">${subtitulo}</p>` : ""}</div>
-        <button type="button" class="btn-icone -mr-2 -mt-1" data-fechar aria-label="Fechar">${icone("fechar")}</button>
+        ${fixo ? "" : `<button type="button" class="btn-icone -mr-2 -mt-1" data-fechar aria-label="Fechar">${icone("fechar")}</button>`}
       </div>
       <div class="modal-corpo">${corpo}<p class="erro-campo" data-erro role="alert"></p></div>
       ${acoes.length ? `<div class="modal-rodape">${acoes.map((a) => `<button value="${a.valor}" class="${a.classe || "btn-secundario"} ${a.extra || ""}" ${a.valor === "cancelar" ? "formnovalidate" : ""}>${a.texto}</button>`).join("")}</div>` : ""}
@@ -85,8 +85,8 @@ export function abrirModal({ titulo, subtitulo = "", corpo = "", acoes = [], aoE
   const form = d.querySelector("form"), erro = d.querySelector("[data-erro]");
   const fechar = () => { d.close(); };
   d.addEventListener("close", () => d.remove());
-  d.addEventListener("click", (e) => { if (e.target === d) fechar(); }); // toque fora fecha
-  d.querySelector("[data-fechar]").onclick = fechar;
+  if (fixo) d.addEventListener("cancel", (e) => e.preventDefault()); // janela obrigatória: Esc não fecha
+  else { d.addEventListener("click", (e) => { if (e.target === d) fechar(); }); d.querySelector("[data-fechar]").onclick = fechar; } // toque fora fecha
   form.addEventListener("submit", async (ev) => {
     const valor = ev.submitter?.value;
     if (valor === "cancelar" || !aoEnviar) return; // fecha

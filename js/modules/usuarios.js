@@ -4,7 +4,8 @@ import { initializeAuth, inMemoryPersistence, createUserWithEmailAndPassword, si
 import { collection, getDocs, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "../firebase-config.js";
 import { db, auth, PAPEIS, erroAmigavel } from "../firebase.js";
-import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc, BATEM_PONTO } from "../core/cadastro.js";
+import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, gerarPin, normalizarLogin, usuarioDoEmail, emailInterno, loginSugerido, esc, BATEM_PONTO } from "../core/cadastro.js";
+import { redefinirPinRemoto, motivoScript } from "../foto.js";
 import { iniciais } from "../core/quiosque.js";
 import { NOMES_DIAS } from "../core/rotinas.js";
 import { escalaSemanal, duracaoHoras, hm } from "../core/escala.js";
@@ -80,7 +81,8 @@ async function carregar() {
             <span class="${SELO_PAPEL[u.papel] || "selo-neutro"}">${esc(ROTULO[u.papel] || u.papel)}</span>
             ${u.ativo ? "" : '<span class="selo-neutro">Desativado</span>'}
             ${bate && comRosto.has(u.uid) ? `<span class="selo-ok">${icone("rosto", "w-3.5 h-3.5")}Rosto cadastrado</span>` : ""}</div>
-          <div class="truncate text-sm text-stone-600">${esc(u.email || "")}</div>
+          <div class="break-all text-sm text-stone-600">${emailInterno(u.email) ? `Usuário: <b class="font-medium text-stone-800">${esc(usuarioDoEmail(u.email))}</b>` : esc(u.email || "")}</div>
+          ${u.papel !== "quiosque" && u.pinDefinido !== true ? `<div class="mt-0.5 flex items-center gap-1 text-sm text-amber-800">${icone("chave", "w-3.5 h-3.5")}Ainda não criou o próprio PIN</div>` : ""}
         </div>
         <div class="flex flex-wrap gap-2">
           ${bate ? `<button class="btn-secundario btn-pequeno" data-acao="ficha" data-uid="${u.uid}">${icone("documento", "w-4 h-4")}Ficha</button>` : ""}
@@ -88,7 +90,8 @@ async function carregar() {
           ${souEu ? "" : `<details class="relative">
             <summary class="btn-secundario btn-pequeno list-none cursor-pointer" aria-label="Mais ações para ${esc(u.nome)}">Mais</summary>
             <div class="absolute right-0 z-10 mt-1 w-56 rounded-xl border border-stone-200 bg-white p-1 shadow-elevado">
-              ${u.papel !== "quiosque" && u.email ? `<button class="btn-discreto w-full justify-start text-stone-800" data-acao="senha" data-uid="${u.uid}">${icone("chave", "w-4 h-4")}Enviar troca de senha</button>` : ""}
+              ${u.papel !== "quiosque" ? `<button class="btn-discreto w-full justify-start text-stone-800" data-acao="pin" data-uid="${u.uid}">${icone("chave", "w-4 h-4")}Redefinir PIN</button>` : ""}
+              ${u.papel !== "quiosque" && u.email && !emailInterno(u.email) ? `<button class="btn-discreto w-full justify-start text-stone-800" data-acao="senha" data-uid="${u.uid}">${icone("documento", "w-4 h-4")}Enviar link por e-mail</button>` : ""}
               ${bate && comRosto.has(u.uid) ? `<button class="btn-discreto w-full justify-start text-stone-800" data-acao="rosto" data-uid="${u.uid}">${icone("rosto", "w-4 h-4")}Apagar rosto</button>` : ""}
               <button class="btn-discreto w-full justify-start ${u.ativo ? "text-red-700" : "text-stone-800"}" data-acao="ativo" data-uid="${u.uid}">${icone(u.ativo ? "cadeado" : "ok", "w-4 h-4")}${u.ativo ? "Desativar acesso" : "Reativar acesso"}</button>
             </div></details>`}
@@ -98,7 +101,7 @@ async function carregar() {
       const b = ev.target.closest("button[data-acao]"); if (!b) return;
       b.closest("details")?.removeAttribute("open");
       const u = usuarios.find((x) => x.uid === b.dataset.uid);
-      ({ editar: formUsuario, ficha: formFicha, ativo: alternarAtivo, senha: enviarTrocaSenha, rosto: apagarRosto })[b.dataset.acao](u);
+      ({ editar: formUsuario, ficha: formFicha, ativo: alternarAtivo, senha: enviarTrocaSenha, pin: redefinirPin, rosto: apagarRosto })[b.dataset.acao](u);
     };
   } catch (e) { lista.innerHTML = erroBloco(erroAmigavel(e)); }
 }
@@ -112,51 +115,84 @@ function formUsuario(u) {
   const novo = !u, souEu = u?.uid === eu.uid;
   const opcoes = Object.entries(ROTULO).map(([k, v]) => `<option value="${k}" ${u?.papel === k ? "selected" : ""}>${v}</option>`).join("");
   const d = abrirModal({
-    titulo: novo ? "Novo usuário" : "Editar usuário", subtitulo: novo ? "A pessoa entra com este e-mail e a senha inicial." : esc(u.email || ""),
+    titulo: novo ? "Novo usuário" : "Editar usuário",
+    subtitulo: novo ? "A pessoa entra com o usuário e o PIN. No primeiro acesso, ela cria o próprio PIN." : (emailInterno(u.email) ? `Usuário: ${esc(usuarioDoEmail(u.email))}` : esc(u.email || "")),
     corpo: `<label class="rotulo">Nome<input name="nome" class="campo" value="${esc(u?.nome || "")}" required maxlength="60" autocomplete="off"></label>
-      ${novo ? `<label class="rotulo">E-mail<input name="email" type="email" class="campo" required autocomplete="off"></label>` : ""}
       <label class="rotulo">Perfil<select name="papel" class="campo" ${souEu ? "disabled" : ""}>${novo ? '<option value="">Escolha…</option>' : ""}${opcoes}</select>
         <span class="ajuda block font-normal">Dono: tudo · Gerente: vê a equipe e bate ponto · Funcionário: bate ponto · Tablet: a conta do tablet da loja.</span></label>
-      ${novo ? `<label class="rotulo">Senha inicial
-        <div class="flex gap-2"><input name="senha" class="campo font-mono" value="${gerarSenha()}" minlength="6" required autocomplete="off"><button type="button" id="gerar" class="btn-secundario mt-1">Gerar</button></div>
-        <span class="ajuda block font-normal">Anote e passe para a pessoa. Depois ela mesma troca dentro do sistema, no botão “Trocar senha” (ícone de chave). Para o tablet, use uma senha forte e guarde bem.</span></label>` : ""}`,
+      ${novo ? `<label class="rotulo">Usuário para entrar
+          <input name="login" class="campo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ex.: bruno.lima" required>
+          <span class="ajuda block font-normal">Letras e números, sem espaço. Se a pessoa tiver e-mail de verdade, pode usar o e-mail.</span></label>
+        <label class="rotulo"><span id="rotuloSegredo">PIN inicial (6 números)</span>
+          <div class="flex gap-2"><input name="pin" class="campo font-mono text-lg tracking-widest" value="${gerarPin()}" required autocomplete="off"><button type="button" id="gerar" class="btn-secundario mt-1">Gerar</button></div>
+          <span id="ajudaSegredo" class="ajuda block font-normal">Entregue à pessoa. No primeiro acesso, ela troca por um PIN só dela.</span></label>` : ""}`,
     acoes: [{ valor: "cancelar", texto: "Cancelar" }, { valor: "ok", texto: novo ? "Criar usuário" : "Salvar", classe: "btn-primario" }],
     aoEnviar: async (form) => {
       const f = Object.fromEntries(new FormData(form));
-      const dados = { nome: (f.nome || "").trim(), email: (f.email || u?.email || "").trim().toLowerCase(), papel: souEu ? "admin" : f.papel, senha: f.senha };
+      const dados = { nome: (f.nome || "").trim(), login: (f.login || "").trim(), papel: souEu ? "admin" : f.papel, pin: (f.pin || "").trim() };
       const erro = validarUsuario(dados, novo);
       if (erro) return erro;
       try {
         if (novo) {
+          const email = normalizarLogin(dados.login);
           const a2 = authSecundario();
-          const { user } = await createUserWithEmailAndPassword(a2, dados.email, dados.senha);
+          const { user } = await createUserWithEmailAndPassword(a2, email, dados.pin);
           await signOut(a2);
-          await setDoc(doc(db, "usuarios", user.uid), { nome: dados.nome, email: dados.email, papel: dados.papel, ativo: true, criadoPor: eu.uid, criadoEm: serverTimestamp() });
-          senhaCriada(dados);
+          await setDoc(doc(db, "usuarios", user.uid), { nome: dados.nome, email, papel: dados.papel, ativo: true, ...(dados.papel !== "quiosque" ? { pinDefinido: false } : {}), criadoPor: eu.uid, criadoEm: serverTimestamp() });
+          acessoCriado({ ...dados, email });
         } else {
           await updateDoc(doc(db, "usuarios", u.uid), { nome: dados.nome, papel: dados.papel, ativo: u.ativo === true, alteradoPor: eu.uid, alteradoEm: serverTimestamp() });
           toast("Alterações salvas.");
         }
         carregar();
       } catch (e) {
-        if (e?.code === "auth/email-already-in-use") return "Este e-mail já tem conta. Se a pessoa ficou cadastrada pela metade, apague-a em Firebase › Authentication e tente de novo.";
-        if (e?.code === "auth/weak-password") return "Senha fraca: use pelo menos 6 caracteres.";
+        if (e?.code === "auth/email-already-in-use") return "Este usuário já existe. Escolha outro (ex.: acrescente o sobrenome).";
+        if (e?.code === "auth/weak-password") return "PIN ou senha fraca.";
         return erroAmigavel(e);
       }
     },
   });
-  d.querySelector("#gerar")?.addEventListener("click", () => { d.querySelector("[name=senha]").value = gerarSenha(); });
+  if (!novo) return;
+  const papel = d.querySelector("[name=papel]"), login = d.querySelector("[name=login]"), nome = d.querySelector("[name=nome]"), seg = d.querySelector("[name=pin]");
+  let loginMexido = false;
+  login.addEventListener("input", () => { loginMexido = true; });
+  nome.addEventListener("input", () => { if (!loginMexido) login.value = loginSugerido(nome.value); });
+  const ehTablet = () => papel.value === "quiosque";
+  const novoSegredo = () => { seg.value = ehTablet() ? gerarSenha(12) : gerarPin(); };
+  papel.addEventListener("change", () => {
+    d.querySelector("#rotuloSegredo").textContent = ehTablet() ? "Senha do tablet (forte)" : "PIN inicial (6 números)";
+    d.querySelector("#ajudaSegredo").textContent = ehTablet() ? "O tablet registra o ponto de todos: use uma senha forte e guarde bem. Ele não usa PIN." : "Entregue à pessoa. No primeiro acesso, ela troca por um PIN só dela.";
+    if (ehTablet() && !login.value) login.value = "tablet.loja";
+    novoSegredo();
+  });
+  d.querySelector("#gerar").onclick = novoSegredo;
 }
 
-// Mostra a senha inicial numa janela própria (o toast some rápido demais)
-function senhaCriada(dados) {
+// Mostra os dados de acesso numa janela (o aviso rápido some depressa demais)
+function acessoCriado(dados, titulo = `${esc(dados.nome)} foi criado`) {
+  const tablet = dados.papel === "quiosque";
   abrirModal({
-    titulo: `${esc(dados.nome)} foi criado`,
-    corpo: `<div class="aviso-ok">${icone("ok")}<div>Anote e entregue à pessoa. Esta senha não será mostrada de novo. No primeiro acesso, peça para ela trocar no botão “Trocar senha” (ícone de chave).</div></div>
-      <dl class="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm"><dt class="text-stone-600">E-mail</dt><dd class="font-medium break-all">${esc(dados.email)}</dd>
-      <dt class="text-stone-600">Senha</dt><dd class="font-mono text-lg font-semibold">${esc(dados.senha)}</dd></dl>`,
+    titulo,
+    corpo: `<div class="aviso-ok">${icone("ok")}<div>Anote e entregue à pessoa. ${tablet ? "Guarde a senha do tablet em local seguro." : "No primeiro acesso, ela cria um PIN só dela."}</div></div>
+      <dl class="grid grid-cols-[auto,1fr] items-baseline gap-x-4 gap-y-3 rounded-xl bg-stone-50 p-4">
+        <dt class="text-sm text-stone-600">Usuário</dt><dd class="break-all text-lg font-semibold">${esc(usuarioDoEmail(dados.email))}</dd>
+        <dt class="text-sm text-stone-600">${tablet ? "Senha" : "PIN"}</dt><dd class="font-mono text-2xl font-semibold tracking-widest">${esc(dados.pin)}</dd></dl>`,
     acoes: [{ valor: "cancelar", texto: "Anotei", classe: "btn-primario" }],
   });
+}
+
+// Dono cria um PIN novo para quem esqueceu (passa pelo script do Google; a pessoa troca no próximo acesso)
+async function redefinirPin(u) {
+  const pin = gerarPin();
+  const ok = await confirmar({ titulo: `Redefinir o PIN de ${esc(u.nome)}?`, texto: `O PIN atual deixa de funcionar. O novo PIN será <b class="font-mono">${pin}</b>, e a pessoa cria um PIN só dela no próximo acesso.`, ok: "Redefinir PIN" });
+  if (!ok) return;
+  try {
+    const r = await redefinirPinRemoto(await auth.currentUser.getIdToken(), u.uid, pin);
+    if (!r.ok) return toast(`Não foi possível: ${motivoScript(r.erro)}`, "erro", 8000);
+    await updateDoc(doc(db, "usuarios", u.uid), { nome: u.nome, papel: u.papel, ativo: u.ativo === true, pinDefinido: false, alteradoPor: eu.uid, alteradoEm: serverTimestamp() });
+    acessoCriado({ nome: u.nome, email: u.email, pin, papel: u.papel }, `Novo PIN de ${esc(u.nome)}`);
+    carregar();
+  } catch (e) { toast(erroAmigavel(e), "erro"); }
 }
 
 async function alternarAtivo(u) {
@@ -175,7 +211,7 @@ async function alternarAtivo(u) {
 }
 
 async function enviarTrocaSenha(u) {
-  if (!(await confirmar({ titulo: "Enviar troca de senha?", texto: `Um link para criar nova senha será enviado para <b>${esc(u.email)}</b>.`, ok: "Enviar" }))) return;
+  if (!(await confirmar({ titulo: "Enviar link por e-mail?", texto: `Um link para criar uma nova senha será enviado para <b>${esc(u.email)}</b>.`, ok: "Enviar" }))) return;
   try { await sendPasswordResetEmail(auth, u.email); toast(`Link enviado para ${u.email} (pode cair no spam).`); }
   catch (e) { toast(erroAmigavel(e), "erro"); }
 }

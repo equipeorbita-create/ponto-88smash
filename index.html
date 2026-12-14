@@ -7,6 +7,12 @@
   <title>Entrar · Ponto 88 Smash</title>
   <link rel="icon" href="img/icone.png" />
   <link rel="stylesheet" href="css/app.css" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Ponto 88" />
+  <script type="module" src="js/pwa.js"></script>
 </head>
 <body class="min-h-screen">
   <div class="grid min-h-screen lg:grid-cols-2">
@@ -23,18 +29,20 @@
         <div class="w-full max-w-sm">
           <img src="img/logo.png" alt="88 Smash Hamburgueria" class="mx-auto mb-6 h-28 w-28 rounded-3xl shadow-cartao lg:hidden" />
           <h1 class="text-2xl font-semibold text-stone-900">Entrar</h1>
-          <p class="mt-1 text-stone-600">Use o e-mail e a senha que o dono cadastrou para você.</p>
+          <p class="mt-1 text-stone-600">Use o usuário e o PIN que o dono cadastrou para você.</p>
 
           <form id="form" class="mt-6 space-y-4" novalidate>
-            <label class="rotulo">E-mail
-              <input id="email" type="email" autocomplete="username" inputmode="email" required class="campo" />
+            <label class="rotulo">Usuário
+              <input id="email" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="ex.: bruno.lima" required class="campo" />
             </label>
-            <label class="rotulo">Senha
-              <input id="senha" type="password" autocomplete="current-password" required class="campo" />
+            <label class="rotulo"><span id="rotuloSenha">PIN (6 números)</span>
+              <input id="senha" type="password" autocomplete="current-password" inputmode="numeric" maxlength="6" required class="campo text-lg tracking-[0.5em]" />
             </label>
+            <button id="trocarModo" type="button" class="-mt-2 text-sm font-medium text-marca underline">Ainda tenho uma senha com letras</button>
             <button id="entrar" type="submit" class="btn-primario w-full min-h-[48px] text-base">Entrar</button>
             <p id="msg" class="min-h-[1.25rem] text-center text-sm" role="status" aria-live="polite"></p>
-            <button id="esqueci" type="button" class="btn-discreto w-full">Esqueci minha senha</button>
+            <button id="esqueci" type="button" class="btn-discreto w-full">Esqueci meu PIN</button>
+            <button type="button" data-instalar hidden class="btn-secundario w-full"><svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Instalar o app no aparelho</button>
           </form>
         </div>
       </div>

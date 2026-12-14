@@ -15,6 +15,7 @@ import { carregarBase, carregarEmpresa, registrosPeriodo, baixarArquivo, ms } fr
 import { abaFechamento } from "./fechamento.js";
 import { icone, toast, abrirModal, confirmar, esqueleto, esqueletoKpis, vazio, erroBloco, ativarTeclado } from "../ui/ui.js";
 import { listaDias, kpisMes } from "../ui/dias.js";
+import { abrirFotosDoDia } from "../ui/fotos.js";
 
 const dataBR = (d) => d.split("-").reverse().join("/");
 const ABAS = { espelho: ["Espelho", "documento"], escala: ["Escala", "calendario"], frequencia: ["Frequência", "equipe"], ajustes: ["Ajustes", "lapis"], fechamento: ["Fechamento", "impressora"] };
@@ -78,11 +79,12 @@ async function abaEspelho() {
     const alvo = corpo().querySelector("#esp");
     alvo.innerHTML = `${kpisMes(r)}
       <div class="mt-4">${listaDias(r, { editavel: dono })}</div>
-      <p class="mt-3 text-xs text-stone-600">${dono ? "Toque num horário para corrigir ou anular. " : ""}Azul = corrigido pelo dono · tracejado = anulado · ${icone("camera", "w-3.5 h-3.5 inline")} = foto de conferência (abre no Drive, só para quem tem acesso à pasta). O registro original nunca é apagado: toda correção fica guardada com o motivo.</p>`;
+      <p class="mt-3 text-xs text-stone-600">${dono ? "Toque num horário para corrigir ou anular. " : ""}Azul = corrigido pelo dono · tracejado = anulado · ${icone("camera", "w-3.5 h-3.5 inline")} = tem foto de conferência. O registro original nunca é apagado: toda correção fica guardada com o motivo.${dono ? " Use “Fotos” para conferir as fotos da entrada e da saída." : ""}</p>`;
     if (dono) {
       const todos = r.dias.flatMap((d) => d.turnos.flatMap((t) => t.regs));
       alvo.querySelectorAll("[data-reg]").forEach((b) => (b.onclick = (ev) => { if (ev.target.closest("a")) return; const x = todos.find((y) => y.id === b.dataset.reg); if (x) editar({ acao: "alterar", uid, reg: x }); }));
       alvo.querySelectorAll("[data-incluir]").forEach((b) => (b.onclick = () => editar({ acao: "incluir", uid, dia: b.dataset.incluir })));
+      alvo.querySelectorAll("[data-fotos]").forEach((b) => (b.onclick = () => { const dd = r.dias.find((x) => x.dia === b.dataset.fotos); abrirFotosDoDia({ nome, dia: dd.dia, regs: dd.turnos.flatMap((t) => t.regs) }); }));
       ativarTeclado(alvo);
     }
   } catch (e) { corpo().querySelector("#esp").innerHTML = erroBloco(erroAmigavel(e)); }

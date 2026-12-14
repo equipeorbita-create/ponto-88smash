@@ -4,7 +4,7 @@ import { configurado, usuarioAtual, sair, PAPEIS } from "./firebase.js";
 import { esc } from "./core/cadastro.js";
 import { iniciais } from "./core/quiosque.js";
 import { icone, erroBloco } from "./ui/ui.js";
-import { trocarSenha } from "./ui/conta.js";
+import { trocarPin, exigirPin } from "./ui/conta.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -83,6 +83,7 @@ async function iniciar() {
       : `<div class="aviso-erro">${icone("erro")}<div><p class="font-semibold">Perfil não reconhecido: “${esc(perfil.papel)}”.</p><p class="mt-1">No Firebase > Firestore > usuarios > seu documento, o campo <b>papel</b> precisa ser exatamente: <code>admin</code>, <code>gerente</code>, <code>funcionario</code> ou <code>quiosque</code>.</p></div></div>`;
     return;
   }
+  await exigirPin(perfil); // primeiro acesso: cria o próprio PIN
   desenharMenus();
   aplicarRecolhido(lerPref("menuRecolhido") === "1");
   $("recolher").onclick = () => { const r2 = !$("lateral").classList.contains("w-20"); gravarPref("menuRecolhido", r2 ? "1" : "0"); aplicarRecolhido(r2); };
@@ -93,6 +94,6 @@ async function iniciar() {
 const fazerSair = async () => { await sair(); location.replace("index.html"); };
 $("sairLateral").onclick = fazerSair;
 $("sairTopo").onclick = fazerSair;
-$("senhaLateral").onclick = trocarSenha;
-$("senhaTopo").onclick = trocarSenha;
+$("senhaLateral").onclick = trocarPin;
+$("senhaTopo").onclick = trocarPin;
 iniciar().catch((e) => { console.error(e); $("conteudo").innerHTML = erroBloco(`Erro ao carregar: ${e.message}`); });

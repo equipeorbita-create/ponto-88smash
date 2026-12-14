@@ -30,7 +30,7 @@ export async function carregarBase() {
 
 export async function registrosPeriodo(uid, iniMs, fimMs) {
   const s = await getDocs(query(collection(db, "ponto", uid, "registros"), where("em", ">=", Timestamp.fromMillis(iniMs)), where("em", "<", Timestamp.fromMillis(fimMs)), orderBy("em")));
-  return s.docs.map((d) => { const x = d.data(); return { id: d.id, tipo: x.tipo, ms: ms(x.em) ?? Date.now(), origem: x.origem, metodo: x.metodo, foto: x.foto || null }; });
+  return s.docs.map((d) => { const x = d.data(); return { id: d.id, tipo: x.tipo, ms: ms(x.em) ?? Date.now(), origem: x.origem, metodo: x.metodo, distancia: x.distancia ?? null, foto: x.foto || null, fotoId: x.fotoId || null, fotoHash: x.fotoHash || null, fotoBytes: x.fotoBytes || null, fotoErro: x.fotoErro || null }; });
 }
 
 export async function ajustesPendentes() {

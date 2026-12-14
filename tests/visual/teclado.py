@@ -12,7 +12,7 @@ with sync_playwright() as p:
     ctx.route("https://www.gstatic.com/firebasejs/**", lambda r: r.fulfill(status=200, content_type="text/javascript", body=c.STUB))
     pg = ctx.new_page(); pg.goto(f"http://127.0.0.1:{c.PORTA}/index.html"); pg.wait_for_timeout(600)
     pg.keyboard.press("Tab"); ok.append(("Tab vai para o e-mail", pg.evaluate("document.activeElement.id") == "email"))
-    pg.keyboard.type("dono@demo.test"); pg.keyboard.press("Tab"); pg.keyboard.type("x"); pg.keyboard.press("Enter")
+    pg.keyboard.type("dono@demo.test"); pg.keyboard.press("Tab"); pg.keyboard.type("482913"); pg.keyboard.press("Enter")
     pg.wait_for_url("**/app.html**", timeout=5000); pg.wait_for_timeout(1200)
     ok.append(("Enter entra no sistema", "app.html" in pg.url))
     pg.keyboard.press("Tab"); ok.append(("1º Tab: link 'Pular para o conteúdo'", pg.evaluate("document.activeElement.textContent.trim()") == "Pular para o conteúdo"))

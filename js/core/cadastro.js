@@ -3,12 +3,13 @@ export const PAPEIS_VALIDOS = ["admin", "gerente", "funcionario", "quiosque"];
 export const BATEM_PONTO = ["funcionario", "gerente"];
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-export function validarUsuario({ nome, email, papel, senha } = {}, novo = true) {
+export function validarUsuario({ nome, login, papel, pin } = {}, novo = true) {
   if (!nome || nome.trim().length < 2) return "Informe o nome (mínimo 2 letras).";
   if (nome.trim().length > 60) return "Nome muito longo (máximo 60).";
-  if (novo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((email || "").trim())) return "E-mail inválido.";
   if (!PAPEIS_VALIDOS.includes(papel)) return "Escolha o perfil.";
-  if (novo && (!senha || senha.length < 6)) return "A senha precisa ter pelo menos 6 caracteres.";
+  if (novo && !normalizarLogin(login)) return "Usuário inválido: use de 3 a 30 letras ou números, sem espaço (ex.: bruno.lima), ou um e-mail.";
+  if (novo && papel === "quiosque" && (!pin || pin.length < 10)) return "A senha do tablet precisa ter pelo menos 10 caracteres.";
+  if (novo && papel !== "quiosque") return validarPin(pin);
   return null;
 }
 
@@ -63,5 +64,48 @@ export function validarTrocaSenha({ atual, nova, repetir } = {}) {
   if (!nova || nova.length < 6) return "A nova senha precisa ter pelo menos 6 caracteres.";
   if (nova !== repetir) return "A confirmação não é igual à nova senha.";
   if (nova === atual) return "A nova senha precisa ser diferente da atual.";
+  return null;
+}
+
+// ---------- login com usuário + PIN ----------
+export const DOMINIO_LOGIN = "ponto88smash.app"; // e-mail interno: o Firebase exige e-mail, a pessoa só vê o "usuário"
+const semAcento = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+// "Bruno" -> "bruno@ponto88smash.app"; e-mail completo passa como está; inválido -> null
+export function normalizarLogin(x) {
+  const v = semAcento(x).trim().toLowerCase();
+  if (v.includes("@")) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? v : null;
+  return /^[a-z0-9][a-z0-9._-]{2,29}$/.test(v) ? `${v}@${DOMINIO_LOGIN}` : null;
+}
+export const usuarioDoEmail = (email = "") => (email.endsWith(`@${DOMINIO_LOGIN}`) ? email.slice(0, -DOMINIO_LOGIN.length - 1) : email);
+export const emailInterno = (email = "") => email.endsWith(`@${DOMINIO_LOGIN}`);
+export function loginSugerido(nome = "") {
+  const p = semAcento(nome).toLowerCase().replace(/[^a-z\s]/g, "").trim().split(/\s+/).filter(Boolean);
+  return p.length > 1 ? `${p[0]}.${p[p.length - 1]}` : p[0] || "";
+}
+
+// PIN de 6 números (o Firebase exige no mínimo 6 caracteres). Bloqueia os fáceis de adivinhar.
+const PINS_FRACOS = new Set(["123123", "112233", "121212", "102030", "147258", "159753", "010203", "202020", "101010", "123321", "696969", "131313"]);
+export function pinFraco(pin) {
+  if (/^(\d)\1{5}$/.test(pin) || PINS_FRACOS.has(pin)) return true;
+  const d = [...pin].map(Number), passos = d.slice(1).map((x, i) => x - d[i]);
+  return passos.every((p) => p === 1) || passos.every((p) => p === -1);
+}
+export function validarPin(pin) {
+  if (!/^\d{6}$/.test(pin || "")) return "O PIN tem exatamente 6 números.";
+  if (pinFraco(pin)) return "PIN muito fácil de adivinhar (ex.: 123456, 000000). Escolha outro.";
+  return null;
+}
+export function gerarPin() {
+  for (;;) {
+    const v = new Uint32Array(6); globalThis.crypto.getRandomValues(v);
+    const pin = Array.from(v, (x) => x % 10).join("");
+    if (!pinFraco(pin)) return pin;
+  }
+}
+export function validarTrocaPin({ atual, nova, repetir } = {}) {
+  if (!atual) return "Digite o seu PIN ou senha atual.";
+  const e = validarPin(nova); if (e) return e;
+  if (nova !== repetir) return "A confirmação não é igual ao novo PIN.";
+  if (nova === atual) return "O novo PIN precisa ser diferente do atual.";
   return null;
 }

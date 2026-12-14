@@ -7,6 +7,8 @@ import { esc } from "../core/cadastro.js";
 import { iniciais } from "../core/quiosque.js";
 import { carregarBase, registrosPeriodo, ajustesPendentes } from "./dados-equipe.js";
 import { icone, esqueleto, esqueletoKpis, vazio, erroBloco } from "../ui/ui.js";
+import { abrirFotosDoDia, temFoto } from "../ui/fotos.js";
+import { aplicarEdicoes } from "../core/ponto-edicao.js";
 
 // selo de cada situação (sistema de cores único)
 const SELO = { trabalhando: "selo-ok", intervalo: "selo-info", esquecido: "selo-alerta", nao_chegou: "selo-erro", falta: "selo-erro", aguardando: "selo-neutro", saiu: "selo-neutro", folga: "selo-info", livre: "selo-neutro" };
@@ -26,9 +28,11 @@ async function desenhar(el, perfil, silencioso = false) {
     const desde = Date.parse(`${hoje}T00:00:00-03:00`) - 864e5; // desde ontem (turnos que viram a noite)
     const [base, pend] = await Promise.all([carregarBase(), ajustesPendentes()]);
     const ativos = base.pessoas.filter((p) => p.ativo === true);
-    const linhas = ordenarHoje(await Promise.all(ativos.map(async (p) => ({
-      ...p, ...situacaoHoje({ registros: await registrosPeriodo(p.uid, desde, agora + 60e3), edicoes: base.edicoesDe(p.uid), ficha: base.fichaDe(p.uid), folgas: base.folgasDe(p.uid), agoraMs: agora }),
-    }))));
+    const linhas = ordenarHoje(await Promise.all(ativos.map(async (p) => {
+      const registros = await registrosPeriodo(p.uid, desde, agora + 60e3);
+      const regsHoje = aplicarEdicoes(registros, base.edicoesDe(p.uid)).efetivos.filter((r) => diaLocal(r.ms) === hoje);
+      return { ...p, regsHoje, ...situacaoHoje({ registros, edicoes: base.edicoesDe(p.uid), ficha: base.fichaDe(p.uid), folgas: base.folgasDe(p.uid), agoraMs: agora }) };
+    })));
     if (!el.isConnected) return;
     const c = contarCategorias(linhas);
     const semHorario = ativos.filter((p) => !temEscala(base.fichaDe(p.uid))).length;
@@ -60,6 +64,7 @@ async function desenhar(el, perfil, silencioso = false) {
             <span class="${SELO[l.cat]}">${CATEGORIAS[l.cat].nome}</span>${l.atrasoMin ? `<span class="selo-alerta">Atraso ${l.atrasoMin} min</span>` : ""}</div>
           <div class="mt-0.5 text-sm text-stone-600">${det}</div>
         </div>
+        ${perfil.papel === "admin" && l.regsHoje.some(temFoto) ? `<button data-fotos="${l.uid}" class="btn-icone h-10 w-10 min-h-0 text-marca hover:bg-marca-50" aria-label="Fotos de hoje de ${esc(l.nome)}" title="Fotos de hoje">${icone("camera")}</button>` : ""}
         <div class="shrink-0 text-right">
           <div class="font-semibold tabular-nums">${l.segundos ? fmtHoras(l.segundos) : "—"}</div>
           <div class="text-xs text-stone-600">${l.emAndamento ? "em andamento" : "hoje"}</div>
@@ -86,6 +91,7 @@ async function desenhar(el, perfil, silencioso = false) {
         <div class="cartao-corpo pt-1">${linhas.length ? `<ul class="divide-y divide-stone-100">${lista}</ul>` : vazio({ icone: "equipe", titulo: "Nenhum funcionário ativo", texto: "Cadastre a equipe na tela Usuários." })}</div>
       </section>
     </div>`;
+    el.querySelectorAll("[data-fotos]").forEach((b) => (b.onclick = () => { const l = linhas.find((x) => x.uid === b.dataset.fotos); abrirFotosDoDia({ nome: l.nome, dia: hoje, regs: l.regsHoje }); }));
     el.querySelector("#atualizar").onclick = () => { el.querySelector("#atualizar").disabled = true; desenhar(el, perfil); };
     el.querySelector("[data-aba=ajustes]")?.addEventListener("click", () => { try { sessionStorage.setItem("abaEquipe", "ajustes"); } catch { /* sem storage */ } });
   } catch (e) { if (!silencioso) el.innerHTML = erroBloco(erroAmigavel(e)); }
