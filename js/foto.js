@@ -19,7 +19,7 @@ export function tirarFoto(video, linhas = []) {
 }
 
 // Envia ao Apps Script. Nunca trava o registro: se demorar ou falhar, devolve {ok:false}.
-export async function enviarFoto({ idToken, base64, nome, tipo, dia, hora }, timeoutMs = 10000) {
+export async function enviarFoto({ idToken, base64, nome, tipo, dia, hora }, timeoutMs = 25000) {
   if (!fotoConfigurada()) return { ok: false, erro: "nao_configurado" };
   if (!base64) return { ok: false, erro: "sem_imagem" };
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeoutMs);
@@ -30,7 +30,8 @@ export async function enviarFoto({ idToken, base64, nome, tipo, dia, hora }, tim
       body: JSON.stringify({ idToken, imagem: base64, nome, tipo, dia, hora }),
       signal: ctl.signal,
     });
-    return await r.json();
+    const txt = await r.text();
+    try { return JSON.parse(txt); } catch { return { ok: false, erro: txt.includes("<html") || txt.includes("<!DOCTYPE") ? "pediu_login" : "resposta_invalida" }; }
   } catch (e) {
     return { ok: false, erro: e.name === "AbortError" ? "demorou" : String(e.message || e) };
   } finally { clearTimeout(t); }
