@@ -221,7 +221,8 @@ function telaSenha(cadastro, aviso = "") {
     ${aviso ? `<p class="mt-3 rounded-xl bg-amber-50 p-3 text-base text-amber-950">${esc(aviso)}</p>` : ""}
     <div id="pontos" class="mt-5 flex justify-center gap-3" aria-live="polite" aria-label="0 de 6 números digitados">${Array.from({ length: 6 }, () => '<span class="h-4 w-4 rounded-full border-2 border-stone-400"></span>').join("")}</div>
     <label for="senhaTexto" class="sr-only">Senha</label>
-    <input id="senhaTexto" type="password" autocomplete="off" hidden class="mt-5 w-full rounded-2xl border-2 border-stone-300 px-4 py-4 text-center text-2xl focus:border-marca focus:outline-none focus:ring-4 focus:ring-marca/20" />
+    <!-- campo de TEXTO com bolinhas (não é "password"): assim o Chrome não oferece salvar senha no tablet -->
+    <input id="senhaTexto" type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore style="-webkit-text-security: disc; text-security: disc" hidden class="mt-5 w-full rounded-2xl border-2 border-stone-300 px-4 py-4 text-center text-2xl focus:border-marca focus:outline-none focus:ring-4 focus:ring-marca/20" />
     <p id="sMsg" class="mt-3 min-h-[1.75rem] text-lg text-red-700" role="alert"></p>
     <div id="teclado" class="mt-2 grid grid-cols-3 gap-3">
       ${["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => tecla(n)).join("")}
