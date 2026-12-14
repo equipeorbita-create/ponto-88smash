@@ -1,0 +1,150 @@
+// Rode com:  node tests/testar.mjs
+import assert from "node:assert/strict";
+import { diaSemana, somaDias } from "../js/core/rotinas.js";
+import { proximosTipos, esperaBatida, situacao, agruparTurnos, totalSegundos, diaLocal, fmtHoras, inicioMesMs, fimMesMs } from "../js/core/ponto.js";
+import { aplicarEdicoes, validarEdicao } from "../js/core/ponto-edicao.js";
+import { analisarDia, analisarMes, previstoNoDia, jornadaHoras, msDe, semana } from "../js/core/escala.js";
+import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc } from "../js/core/cadastro.js";
+import { distancia, consistente, reconhece, mediaDescritores, validoModelo } from "../js/core/facial.js";
+
+let ok = 0, falhou = 0;
+const t = (nome, fn) => { try { fn(); ok++; } catch (e) { falhou++; console.log("FALHOU:", nome, "\n  ", e.message); } };
+const H = (dia, hhmm) => msDe(dia, hhmm);
+const h = 3600e3;
+
+// rotinas
+t("diaSemana", () => { assert.equal(diaSemana("2026-12-13"), 0); assert.equal(diaSemana("2026-12-14"), 1); });
+t("somaDias virada de ano", () => { assert.equal(somaDias("2026-12-31", 1), "2027-01-01"); assert.equal(somaDias("2027-03-01", -1), "2027-02-28"); });
+t("semana dom-sab", () => { const s = semana("2026-12-16"); assert.equal(s[0], "2026-12-13"); assert.equal(s[6], "2026-12-19"); });
+
+// fuso
+t("dia local às 23h30 de Fortaleza continua no mesmo dia", () => assert.equal(diaLocal(H("2026-12-14", "23:30")), "2026-12-14"));
+t("limites do mês", () => { assert.equal(fimMesMs("2026-12") - inicioMesMs("2026-12"), 31 * 24 * h); assert.equal(fimMesMs("2026-12"), inicioMesMs("2027-01")); });
+t("fmtHoras", () => { assert.equal(fmtHoras(8 * 3600 + 30 * 60), "8h30"); assert.equal(fmtHoras(null), "—"); });
+
+// sequência
+const agora = H("2026-12-14", "20:00");
+t("sem registro -> entrada", () => assert.deepEqual(proximosTipos(null, agora), ["entrada"]));
+t("após entrada", () => assert.deepEqual(proximosTipos({ tipo: "entrada", ms: agora - h }, agora), ["intervalo_inicio", "saida"]));
+t("após intervalo_inicio", () => assert.deepEqual(proximosTipos({ tipo: "intervalo_inicio", ms: agora - h }, agora), ["intervalo_fim"]));
+t("após intervalo_fim", () => assert.deepEqual(proximosTipos({ tipo: "intervalo_fim", ms: agora - h }, agora), ["saida"]));
+t("após saída", () => assert.deepEqual(proximosTipos({ tipo: "saida", ms: agora - h }, agora), ["entrada"]));
+t("turno esquecido >16h permite nova entrada", () => assert.deepEqual(proximosTipos({ tipo: "entrada", ms: agora - 17 * h }, agora), ["intervalo_inicio", "saida", "entrada"]));
+t("situação", () => {
+  assert.equal(situacao(null, agora), "fora");
+  assert.equal(situacao({ tipo: "intervalo_inicio", ms: agora - h }, agora), "intervalo");
+  assert.equal(situacao({ tipo: "entrada", ms: agora - 17 * h }, agora), "esquecido");
+});
+
+// batida repetida (novo)
+t("bloqueia batida em menos de 2 min", () => { assert.equal(esperaBatida({ ms: agora - 30e3 }, agora), 90); assert.equal(esperaBatida({ ms: agora - 120e3 }, agora), 0); assert.equal(esperaBatida(null, agora), 0); });
+
+// turnos
+t("turno com intervalo", () => {
+  const tr = agruparTurnos([
+    { tipo: "entrada", ms: H("2026-12-14", "17:00") }, { tipo: "intervalo_inicio", ms: H("2026-12-14", "20:00") },
+    { tipo: "intervalo_fim", ms: H("2026-12-14", "20:30") }, { tipo: "saida", ms: H("2026-12-14", "23:30") },
+  ]);
+  assert.equal(tr.length, 1); assert.equal(tr[0].segundos, 6 * 3600); assert.equal(tr[0].incompleto, false);
+});
+t("turno que passa da meia-noite fica no dia da entrada", () => {
+  const tr = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-14", "18:00") }, { tipo: "saida", ms: H("2026-12-15", "02:00") }]);
+  assert.equal(tr[0].dia, "2026-12-14"); assert.equal(tr[0].segundos, 8 * 3600);
+});
+t("turno sem saída é incompleto", () => {
+  const tr = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-14", "18:00") }, { tipo: "entrada", ms: H("2026-12-15", "18:00") }, { tipo: "saida", ms: H("2026-12-15", "23:00") }]);
+  assert.equal(tr.length, 2); assert.equal(tr[0].incompleto, true); assert.equal(tr[0].segundos, null); assert.equal(totalSegundos(tr), 5 * 3600);
+});
+t("saída sem entrada vira órfão", () => { const tr = agruparTurnos([{ tipo: "saida", ms: agora }]); assert.equal(tr[0].orfao, true); });
+
+// edições
+t("aplicar edições: alterar, anular, incluir", () => {
+  const regs = [{ id: "a", tipo: "entrada", ms: 1000 }, { id: "b", tipo: "saida", ms: 5000 }, { id: "c", tipo: "entrada", ms: 9000 }];
+  const eds = [
+    { id: "e1", acao: "alterar", registroId: "a", emNovo: 500, tipo: "entrada", motivo: "corrigir", ms: 1 },
+    { id: "e2", acao: "anular", registroId: "c", motivo: "duplicado", ms: 2 },
+    { id: "e3", acao: "incluir", emNovo: 3000, tipo: "intervalo_inicio", motivo: "esqueceu", ms: 3 },
+  ];
+  const { efetivos, anulados } = aplicarEdicoes(regs, eds);
+  assert.deepEqual(efetivos.map((r) => r.id), ["a", "ed_e3", "b"]);
+  assert.equal(efetivos[0].ms, 500); assert.equal(efetivos[0].msOriginal, 1000);
+  assert.equal(anulados.length, 1); assert.equal(regs[0].ms, 1000, "original não pode mudar");
+});
+t("validar edição", () => {
+  assert.equal(validarEdicao({ acao: "anular", motivo: "abc" }, agora), "Explique o motivo (mínimo 5 letras).");
+  assert.equal(validarEdicao({ acao: "alterar", motivo: "motivo ok", emNovo: agora + 1 }, agora), "O horário não pode estar no futuro.");
+  assert.equal(validarEdicao({ acao: "incluir", motivo: "motivo ok", emNovo: agora - h }, agora), null);
+});
+
+// escala
+const ficha = { horaEntrada: "17:00", horaSaida: "23:00", dias: [1, 2, 3, 4, 5, 6] }; // seg a sáb
+t("jornada pela ficha e pela madrugada", () => { assert.equal(jornadaHoras(ficha), 6); assert.equal(jornadaHoras({ horaEntrada: "18:00", horaSaida: "02:00" }), 8); });
+t("domingo não escalado; folga", () => {
+  assert.equal(previstoNoDia(ficha, [], "2026-12-13").trabalha, false);
+  assert.equal(previstoNoDia(ficha, [{ data: "2026-12-14", tipo: "atestado" }], "2026-12-14").folga, "atestado");
+});
+t("atraso só acima de 10 min (conta total)", () => {
+  const tr = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-14", "17:12") }, { tipo: "saida", ms: H("2026-12-14", "23:00") }]);
+  const d = analisarDia({ ficha, turnos: tr, dia: "2026-12-14", agoraMs: H("2026-12-15", "10:00") });
+  assert.equal(d.status, "atraso"); assert.equal(d.atrasoMin, 12);
+  const tr2 = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-14", "17:09") }, { tipo: "saida", ms: H("2026-12-14", "23:00") }]);
+  assert.equal(analisarDia({ ficha, turnos: tr2, dia: "2026-12-14", agoraMs: H("2026-12-15", "10:00") }).status, "ok");
+});
+t("hora extra só acima de 15 min", () => {
+  const tr = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-14", "17:00") }, { tipo: "saida", ms: H("2026-12-14", "23:20") }]);
+  assert.equal(analisarDia({ ficha, turnos: tr, dia: "2026-12-14", agoraMs: H("2026-12-15", "10:00") }).extraMin, 20);
+  const tr2 = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-14", "17:00") }, { tipo: "saida", ms: H("2026-12-14", "23:10") }]);
+  assert.equal(analisarDia({ ficha, turnos: tr2, dia: "2026-12-14", agoraMs: H("2026-12-15", "10:00") }).extraMin, 0);
+});
+t("aguardando / não chegou / falta no dia", () => {
+  const a = (hm) => analisarDia({ ficha, turnos: [], dia: "2026-12-14", agoraMs: H("2026-12-14", hm) }).status;
+  assert.equal(a("17:05"), "aguardando"); assert.equal(a("17:30"), "nao_chegou"); assert.equal(a("23:30"), "falta");
+  assert.equal(analisarDia({ ficha, turnos: [], dia: "2026-12-20", agoraMs: agora }).status, "nao_escalado");
+  assert.equal(analisarDia({ ficha, turnos: [], dia: "2026-12-21", agoraMs: agora }).status, "futuro");
+});
+t("mês: contagem de faltas", () => {
+  const { tot } = analisarMes({ ficha, turnos: [], mes: "2026-11", agoraMs: agora });
+  assert.equal(tot.faltas, 25); // novembro/2026: 30 dias, 5 domingos
+});
+
+// facial
+const v = (x) => Array.from({ length: 128 }, () => x);
+t("facial", () => {
+  assert.equal(validoModelo(v(0)), true); assert.equal(validoModelo([1, 2]), false);
+  assert.ok(Math.abs(distancia(v(0), v(0.01)) - Math.sqrt(128 * 1e-4)) < 1e-9);
+  assert.equal(reconhece(v(0), v(0.04)).ok, true); assert.equal(reconhece(v(0), v(0.05)).ok, false);
+  assert.equal(consistente([v(0), v(0.01), v(0.02)]), true); assert.equal(consistente([v(0), v(0.1)]), false);
+  assert.deepEqual(mediaDescritores([v(0), v(2)]), v(1));
+});
+
+// cadastro (Fase 2)
+t("validar usuário", () => {
+  assert.equal(validarUsuario({ nome: "Ana", email: "ana@x.com", papel: "funcionario", senha: "abc123" }), null);
+  assert.equal(validarUsuario({ nome: "A", email: "ana@x.com", papel: "funcionario", senha: "abc123" }), "Informe o nome (mínimo 2 letras).");
+  assert.equal(validarUsuario({ nome: "Ana", email: "ana", papel: "funcionario", senha: "abc123" }), "E-mail inválido.");
+  assert.equal(validarUsuario({ nome: "Ana", email: "ana@x.com", papel: "chefe", senha: "abc123" }), "Escolha o perfil.");
+  assert.equal(validarUsuario({ nome: "Ana", email: "ana@x.com", papel: "funcionario", senha: "123" }), "A senha precisa ter pelo menos 6 caracteres.");
+  assert.equal(validarUsuario({ nome: "Ana", papel: "gerente" }, false), null, "edição não exige e-mail/senha");
+});
+t("ficha: horário vazio é permitido (escala a definir)", () => {
+  const f = normalizarFicha({ cargo: " Chapeiro ", jornada: "", dias: [] });
+  assert.equal(f.cargo, "Chapeiro"); assert.equal(f.jornada, null); assert.equal(validarFicha(f), null);
+});
+t("ficha: validações", () => {
+  assert.equal(validarFicha(normalizarFicha({ horaEntrada: "18:00", dias: ["1"] })), "Preencha entrada e saída no formato 00:00 (ou deixe as duas vazias).");
+  assert.equal(validarFicha(normalizarFicha({ horaEntrada: "18:00", horaSaida: "18:00", dias: ["1"] })), "Entrada e saída não podem ser iguais.");
+  assert.equal(validarFicha(normalizarFicha({ horaEntrada: "18:00", horaSaida: "02:00", dias: [] })), "Marque pelo menos um dia de trabalho.");
+  assert.equal(validarFicha(normalizarFicha({ horaEntrada: "18:00", horaSaida: "02:00", dias: ["5", "6", "5"], jornada: "7,5" })), null);
+  assert.deepEqual(normalizarFicha({ dias: ["6", "1", "6"] }).dias, [1, 6]);
+  assert.equal(normalizarFicha({ jornada: "7,5" }).jornada, 7.5);
+  assert.equal(validarFicha(normalizarFicha({ jornada: "30", dias: [] })), "Jornada deve ficar entre 0 e 24 horas (ou vazia).");
+});
+t("ordenar usuários e utilidades", () => {
+  const l = ordenarUsuarios([{ nome: "Zé", papel: "funcionario", ativo: true }, { nome: "Tablet", papel: "quiosque", ativo: true }, { nome: "Bia", papel: "funcionario", ativo: false }, { nome: "Dono", papel: "admin", ativo: true }]);
+  assert.deepEqual(l.map((x) => x.nome), ["Dono", "Zé", "Tablet", "Bia"]);
+  const s = gerarSenha(); assert.equal(s.length, 8); assert.match(s, /^[a-z2-9]+$/);
+  assert.equal(esc('<b>"x"</b>'), "&lt;b&gt;&quot;x&quot;&lt;/b&gt;");
+});
+
+console.log(`\n${ok} testes ok, ${falhou} falharam.`);
+process.exit(falhou ? 1 : 0);

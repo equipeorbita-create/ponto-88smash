@@ -1,0 +1,168 @@
+rules_version = '2';
+// Regras do ponto 88 Smash. Tudo que não está liberado aqui é BLOQUEADO.
+// Sempre que este arquivo mudar: copie e cole no Firebase Console > Firestore > Regras > Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- funções auxiliares ----------
+    function logado() { return request.auth != null; }
+    function perfilPath(uid) { return /databases/$(database)/documents/usuarios/$(uid); }
+    function temPerfil() { return logado() && exists(perfilPath(request.auth.uid)); }
+    function meuPerfil() { return get(perfilPath(request.auth.uid)).data; }
+    // pessoa ativa (o tablet não conta como pessoa)
+    function ativo() { return temPerfil() && meuPerfil().ativo == true && meuPerfil().papel != 'quiosque'; }
+    function ehAdmin() { return ativo() && meuPerfil().papel == 'admin'; }
+    function ehOperacional() { return ativo() && meuPerfil().papel in ['admin', 'gerente']; }
+    function ehQuiosque() { return temPerfil() && meuPerfil().ativo == true && meuPerfil().papel == 'quiosque'; }
+    // quem bate ponto: funcionário e gerente (donos não batem)
+    function batePonto() { return ativo() && meuPerfil().papel in ['funcionario', 'gerente']; }
+    function permiteCelular() {
+      let c = /databases/$(database)/documents/config/ponto;
+      return !exists(c) || get(c).data.permitirCelular != false;
+    }
+    function registroPath(uid, id) { return /databases/$(database)/documents/ponto/$(uid)/registros/$(id); }
+    function ajustePath(id) { return /databases/$(database)/documents/ajustes_ponto/$(id); }
+    function tipoValido(t) { return t in ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida']; }
+
+    // ---------- usuários ----------
+    match /usuarios/{uid} {
+      // a própria pessoa lê (mesmo desativada, para ver o aviso); donos/gerente e o tablet leem todos
+      allow read: if (logado() && request.auth.uid == uid) || ehOperacional() || ehQuiosque();
+      allow create, update: if ehAdmin()
+        && request.resource.data.nome is string && request.resource.data.nome.size() >= 2
+        && request.resource.data.papel in ['admin', 'gerente', 'funcionario', 'quiosque']
+        && request.resource.data.ativo is bool
+        // o dono não pode se desativar nem tirar o próprio papel de admin (evita ficar trancado fora)
+        && (uid != request.auth.uid || (request.resource.data.ativo == true && request.resource.data.papel == 'admin'));
+      allow delete: if false;
+    }
+
+    // ---------- configurações ----------
+    match /config/{doc} {
+      allow read: if logado();
+      allow write: if ehAdmin();
+    }
+
+    // ---------- ficha do funcionário ----------
+    match /funcionarios/{uid} {
+      allow read: if ehOperacional() || (ativo() && request.auth.uid == uid);
+      allow create, update: if ehAdmin();
+      allow delete: if false;
+    }
+
+    // ---------- registros de ponto (imutáveis) ----------
+    match /ponto/{uid}/registros/{id} {
+      allow read: if (ativo() && (request.auth.uid == uid || ehOperacional())) || ehQuiosque();
+
+      allow create: if
+        // 1) TABLET: a conta do tablet grava depois de conferir a pessoa (rosto ou senha, conferidos no tablet).
+        //    CORREÇÃO em relação ao sistema antigo: origem 'quiosque' agora SÓ pode ser gravada pela conta do tablet.
+        //    Antes, um funcionário conseguia gravar 'quiosque' pelo próprio celular, mesmo com o celular bloqueado.
+        ( ehQuiosque()
+          && tipoValido(request.resource.data.tipo)
+          && request.resource.data.origem == 'quiosque'
+          && request.resource.data.metodo in ['facial', 'facial+senha', 'senha']
+          && (request.resource.data.metodo == 'senha' || exists(/databases/$(database)/documents/biometria/$(uid)))
+          && request.resource.data.em == request.time
+          && request.resource.data.por == uid
+          && request.resource.data.quiosque == request.auth.uid
+          && get(perfilPath(uid)).data.ativo == true
+          && get(perfilPath(uid)).data.papel in ['funcionario', 'gerente'] )
+        ||
+        // 2) CELULAR: a própria pessoa, só se os donos não bloquearam o celular
+        ( batePonto()
+          && request.auth.uid == uid
+          && tipoValido(request.resource.data.tipo)
+          && request.resource.data.origem == 'ponto'
+          && request.resource.data.em == request.time
+          && permiteCelular() )
+        ||
+        // 3) AJUSTE aprovado por um dono diferente de quem pediu (na mesma transação da aprovação)
+        ( ehAdmin()
+          && tipoValido(request.resource.data.tipo)
+          && request.resource.data.origem == 'ajuste'
+          && request.resource.data.ajusteId is string
+          && id == 'aj_' + request.resource.data.ajusteId
+          && request.resource.data.aprovadoPor == request.auth.uid
+          && get(ajustePath(request.resource.data.ajusteId)).data.status == 'pendente'
+          && getAfter(ajustePath(request.resource.data.ajusteId)).data.status == 'aprovado'
+          && get(ajustePath(request.resource.data.ajusteId)).data.uid == uid
+          && get(ajustePath(request.resource.data.ajusteId)).data.uid != request.auth.uid
+          && get(ajustePath(request.resource.data.ajusteId)).data.em == request.resource.data.em
+          && get(ajustePath(request.resource.data.ajusteId)).data.tipo == request.resource.data.tipo );
+      allow update, delete: if false;
+    }
+
+    // ---------- pedidos de ajuste ("esqueci de bater") ----------
+    match /ajustes_ponto/{id} {
+      allow read: if ativo() && (resource.data.uid == request.auth.uid || ehOperacional());
+      allow create: if batePonto()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'pendente'
+        && tipoValido(request.resource.data.tipo)
+        && request.resource.data.em is timestamp
+        && request.resource.data.em <= request.time
+        && request.resource.data.justificativa is string
+        && request.resource.data.justificativa.size() >= 3
+        && request.resource.data.justificativa.size() <= 200;
+      // só donos decidem; ninguém decide o próprio pedido; aprovar exige lançar o registro junto
+      allow update: if ehAdmin()
+        && resource.data.status == 'pendente'
+        && resource.data.uid != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decididoPor', 'decididoPorNome', 'decididoEm'])
+        && request.resource.data.decididoPor == request.auth.uid
+        && ( request.resource.data.status == 'recusado'
+             || ( request.resource.data.status == 'aprovado'
+                  && existsAfter(registroPath(resource.data.uid, 'aj_' + id)) ) );
+      allow delete: if false;
+    }
+
+    // ---------- edições dos donos (imutáveis) ----------
+    match /ponto_edicoes/{id} {
+      allow read: if ativo() && (resource.data.uid == request.auth.uid || ehOperacional());
+      allow create: if ehAdmin()
+        && request.resource.data.uid is string
+        && request.resource.data.uid != request.auth.uid
+        && request.resource.data.acao in ['alterar', 'anular', 'incluir']
+        && request.resource.data.motivo is string
+        && request.resource.data.motivo.size() >= 5 && request.resource.data.motivo.size() <= 200
+        && request.resource.data.porUid == request.auth.uid
+        && request.resource.data.em == request.time
+        && ( request.resource.data.acao == 'anular'
+             || ( request.resource.data.emNovo is timestamp
+                  && request.resource.data.emNovo <= request.time
+                  && tipoValido(request.resource.data.tipo) ) )
+        && ( request.resource.data.acao == 'incluir' || request.resource.data.registroId is string );
+      allow update, delete: if false;
+    }
+
+    // ---------- folgas, atestados, férias, dias extras ----------
+    match /folgas/{id} {
+      allow read: if ativo() && (resource.data.uid == request.auth.uid || ehOperacional());
+      allow create, update: if ehAdmin()
+        && request.resource.data.uid is string && request.resource.data.data is string && request.resource.data.data.size() == 10
+        && request.resource.data.tipo in ['folga', 'atestado', 'ferias', 'extra']
+        && id == request.resource.data.uid + '_' + request.resource.data.data;
+      allow delete: if ehAdmin();
+    }
+
+    // ---------- biometria (128 números, NÃO é foto) ----------
+    match /biometria/{uid} {
+      allow read: if (ativo() && request.auth.uid == uid) || ehQuiosque(); // o tablet lê para reconhecer o rosto
+      allow create, update: if batePonto() && request.auth.uid == uid
+        && request.resource.data.descritor is list && request.resource.data.descritor.size() == 128;
+      allow delete: if ehAdmin();
+    }
+
+    // ---------- termo de consentimento (LGPD) ----------
+    match /consentimentos/{uid} {
+      allow read: if ehOperacional() || (ativo() && request.auth.uid == uid);
+      allow create, update: if batePonto() && request.auth.uid == uid
+        && request.resource.data.aceito == true && request.resource.data.cadastrada == true
+        && request.resource.data.versao is string && request.resource.data.em == request.time;
+      allow update: if ehAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cadastrada', 'resetadoPor', 'resetadoEm']);
+      allow delete: if false;
+    }
+  }
+}

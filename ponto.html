@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ponto 88 Smash · Tablet</title>
+  <link rel="icon" href="img/icone.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="js/tema.js"></script>
+</head>
+<body class="min-h-screen bg-marca text-creme flex flex-col items-center justify-center p-6 text-center">
+  <img src="img/logo-escuro.png" alt="88 Smash" class="w-48 h-48" />
+  <p class="mt-6 text-xl">Tela do tablet: chega na <b>Fase 3</b>.</p>
+  <button id="sair" class="mt-6 rounded-lg border border-creme/60 px-4 py-2">Sair</button>
+  <script type="module">
+    import { configurado, sair } from "./js/firebase.js";
+    document.getElementById("sair").onclick = async () => { if (configurado) await sair(); location.replace("index.html"); };
+  </script>
+</body>
+</html>

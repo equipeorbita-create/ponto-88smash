@@ -1,0 +1,1 @@
+{ "name": "ponto-88smash", "private": true, "type": "module", "scripts": { "test": "node tests/testar.mjs" } }

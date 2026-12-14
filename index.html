@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#904113" />
+  <title>Ponto 88 Smash · Entrar</title>
+  <link rel="icon" href="img/icone.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="js/tema.js"></script>
+</head>
+<body class="min-h-screen bg-creme-claro text-stone-900 flex items-center justify-center p-4">
+  <main class="w-full max-w-sm">
+    <img src="img/logo.png" alt="88 Smash Hamburgueria" class="w-44 h-44 mx-auto rounded-3xl shadow-sm" />
+    <h1 class="font-titulo text-4xl text-marca text-center mt-4 tracking-wide">Ponto da equipe</h1>
+
+    <form id="form" class="mt-6 bg-white rounded-2xl shadow-sm border border-creme-escuro p-5 space-y-4">
+      <label class="block">
+        <span class="text-sm font-medium">E-mail</span>
+        <input id="email" type="email" autocomplete="username" required
+          class="mt-1 w-full rounded-xl border border-stone-300 px-3 py-3 focus:outline-none focus:ring-2 focus:ring-marca" />
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Senha</span>
+        <input id="senha" type="password" autocomplete="current-password" required
+          class="mt-1 w-full rounded-xl border border-stone-300 px-3 py-3 focus:outline-none focus:ring-2 focus:ring-marca" />
+      </label>
+      <button id="entrar" type="submit"
+        class="w-full rounded-xl bg-marca hover:bg-marca-escuro text-creme font-semibold py-3 disabled:opacity-60">Entrar</button>
+      <button id="esqueci" type="button" class="w-full text-sm text-marca underline">Esqueci minha senha</button>
+      <p id="msg" class="text-sm text-center min-h-[1.25rem]" role="status"></p>
+    </form>
+  </main>
+  <script type="module" src="js/login.js"></script>
+</body>
+</html>
