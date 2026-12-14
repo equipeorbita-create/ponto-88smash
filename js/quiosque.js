@@ -301,23 +301,24 @@ async function registrar(tipo) {
   const p = sess.pessoa, agora = Date.now();
   mensagem("Registrando…", `${TIPOS_PONTO[tipo]}`);
   // foto de evidência (não trava o ponto se falhar)
-  let foto = null;
+  let foto = null, fotoErro = fotoConfigurada() ? null : "nao_configurado";
   if (fotoConfigurada()) {
     try {
       if (!stream) { mostrarCamera(true, "Foto de conferência…"); await ligarCamera(); await espera(700); }
+      mensagem("Registrando…", `${TIPOS_PONTO[tipo]} · enviando a foto de conferência…`);
       const base64 = tirarFoto(video, carimbo(p.nome, tipo, agora));
       const r = await enviarFoto({ idToken: await auth.currentUser.getIdToken(), base64, nome: p.nome, tipo, dia: diaLocal(agora), hora: horaLocal(agora, true) });
-      if (r?.ok) foto = r.url; else console.warn("foto não enviada", r);
-    } catch (e) { console.warn("foto", e); }
+      if (r?.ok) foto = r.url; else { fotoErro = r?.erro || "desconhecido"; console.warn("foto não enviada", r); }
+    } catch (e) { fotoErro = String(e?.message || e); console.warn("foto", e); }
   }
   try {
     const ref = await addDoc(collection(db, "ponto", p.uid, "registros"), {
       tipo, em: serverTimestamp(), origem: "quiosque",
       metodo: sess.metodo, verificacao: sess.metodo, distancia: sess.distancia ?? null,
-      foto, semFoto: !foto, por: p.uid, porNome: p.nome, quiosque: tablet.uid,
+      foto, semFoto: !foto, ...(fotoErro ? { fotoErro: String(fotoErro).slice(0, 200) } : {}), por: p.uid, porNome: p.nome, quiosque: tablet.uid,
     });
     desligarCamera();
-    mensagem("✅ Registrado!", `<b>${esc(p.nome)}</b><br>${TIPOS_PONTO[tipo]} às <b>${horaLocal(Date.now())}</b>${sess.metodo === "senha" ? "<br><span class='text-base text-stone-500'>(registro sem facial)</span>" : ""}${foto ? "" : "<br><span class='text-base text-stone-500'>(sem foto de conferência)</span>"}<br><span class='text-sm text-stone-500'>Comprovante: código ${ref.id.slice(0, 8)} · veja em “Meu ponto” no celular</span>`);
+    mensagem("✅ Registrado!", `<b>${esc(p.nome)}</b><br>${TIPOS_PONTO[tipo]} às <b>${horaLocal(Date.now())}</b>${sess.metodo === "senha" ? "<br><span class='text-base text-stone-500'>(registro sem facial)</span>" : ""}${foto ? "" : `<br><span class='text-base text-red-700'>(sem foto de conferência: ${esc(motivoFoto(fotoErro))})</span>`}<br><span class='text-sm text-stone-500'>Comprovante: código ${ref.id.slice(0, 8)} · veja em “Meu ponto” no celular</span>`);
     const g = geracao;
     setTimeout(() => { if (g === geracao) inicio(); }, TEMPO_FIM);
     ocupado = false;
@@ -326,6 +327,18 @@ async function registrar(tipo) {
     const txt = e?.code?.includes("permission-denied") ? "O registro foi recusado pelo sistema. Avise o dono (confira se as regras do Firestore foram publicadas)." : erroAmigavel(e);
     mensagem("Não registrado", esc(txt), `<button class="${btnMarca}" data-a="tipo" data-tipo="${tipo}">Tentar de novo</button>${bVoltar}`);
   }
+}
+
+// Motivo da foto não salva, em português (aparece na tela de "Registrado")
+function motivoFoto(e = "") {
+  e = String(e || "");
+  if (e === "nao_configurado") return "endereço do script não configurado";
+  if (e === "nao_autorizado") return "o script recusou: confira TABLET_UID e API_KEY nas propriedades do script";
+  if (e === "demorou") return "o Google Drive demorou mais de 25 s";
+  if (e === "pediu_login" || /Failed to fetch|NetworkError|Load failed/i.test(e)) return "o script não está público: em Implantar, use “Qualquer pessoa”";
+  if (e === "sem_imagem") return "a câmera não estava pronta";
+  if (/PASTA_ID|getFolderById|Folder|not found|não encontrad/i.test(e)) return "o script não achou a pasta: confira PASTA_ID";
+  return e || "erro desconhecido";
 }
 
 // ---------- início ----------
