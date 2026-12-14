@@ -4,6 +4,7 @@ import { aplicarEdicoes } from "./ponto-edicao.js";
 import { analisarDia, fmtMin, TIPOS_FOLGA } from "./escala.js";
 import { montarMes, STATUS_DIA } from "./historico.js";
 import { NOMES_DIAS, diaSemana } from "./rotinas.js";
+import { analisarLegal } from "./legal.js";
 
 export const CATEGORIAS = {
   trabalhando: { nome: "Trabalhando", cor: "bg-green-100 text-green-800" },
@@ -52,9 +53,9 @@ export function contarCategorias(linhas) {
 export const ordenarHoje = (linhas) => [...linhas].sort((a, b) => ORDEM_CATEGORIAS.indexOf(a.cat) - ORDEM_CATEGORIAS.indexOf(b.cat) || (a.nome || "").localeCompare(b.nome || "", "pt-BR"));
 
 // Uma linha da frequência mensal
-export function linhaFrequencia({ nome, uid, registros, edicoes, folgas, ficha, mes, agoraMs }) {
-  const r = montarMes({ registros, edicoes, folgas, ficha, mes, agoraMs });
-  return { uid, nome, ...r.tot, totalSegundos: r.totalSegundos, semFacial: r.dias.flatMap((d) => d.turnos.flatMap((t) => t.regs)).filter((x) => x.metodo === "senha").length };
+export function linhaFrequencia({ nome, uid, registros, edicoes, folgas, ficha, mes, agoraMs, feriados }) {
+  const r = analisarLegal(montarMes({ registros, edicoes, folgas, ficha, mes, agoraMs }), feriados);
+  return { uid, nome, ...r.tot, ...r.legal, totalSegundos: r.totalSegundos, semFacial: r.dias.flatMap((d) => d.turnos.flatMap((t) => t.regs)).filter((x) => x.metodo === "senha").length };
 }
 
 // ---------- CSV (abre no Excel em português: separador ; e acentos ok) ----------
@@ -66,7 +67,7 @@ const cel = (v) => {
 export const paraCSV = (linhas) => "﻿" + linhas.map((l) => l.map(cel).join(";")).join("\r\n");
 
 export function csvEspelho(nome, mes, r) {
-  const linhas = [["Espelho de ponto", nome, mes], [], ["Dia", "Semana", "Registros", "Horas", "Situação", "Atraso (min)", "Hora extra", "Folga/obs", "Correções"]];
+  const linhas = [["Espelho de ponto", nome, mes], [], ["Dia", "Semana", "Registros", "Horas", "Situação", "Atraso (min)", "Hora extra", "Folga/obs", "Correções", "Noturno (real)", "Feriado", "Alertas"]];
   for (const d of r.dias) {
     const regs = d.turnos.flatMap((t) => t.regs);
     const correcoes = [...regs.filter((x) => x.editado).map((x) => `${TIPOS_PONTO[x.tipo]} ${horaLocal(x.ms)}: ${x.incluido ? "incluído" : "alterado"} (${x.motivoEdicao || ""})`), ...d.anulados.map((x) => `${TIPOS_PONTO[x.tipo]} ${horaLocal(x.ms)}: anulado (${x.motivoEdicao || ""})`)].join(" | ");
@@ -75,13 +76,17 @@ export function csvEspelho(nome, mes, r) {
       regs.map((x) => `${TIPOS_PONTO[x.tipo]} ${horaLocal(x.ms)}`).join(" | "),
       d.segundos ? fmtHoras(d.segundos) : "", STATUS_DIA[d.status] || "", d.atrasoMin || "", d.extraMin ? fmtMin(d.extraMin) : "",
       d.folga ? TIPOS_FOLGA[d.folga] : "", correcoes,
+      d.noturnoSeg ? fmtHoras(d.noturnoSeg) : "", d.feriado || "",
+      [d.alertaIntervalo ? "intervalo abaixo do mínimo" : "", d.alertaInterjornada ? "descanso entre turnos < 11 h" : ""].filter(Boolean).join(" | "),
     ]);
   }
-  linhas.push([], ["Total de horas", fmtHoras(r.totalSegundos)], ["Faltas", r.tot.faltas], ["Atrasos", r.tot.atrasos, `${r.tot.atrasoMin} min`], ["Horas extras", fmtMin(r.tot.extraMin)]);
+  linhas.push([], ["Total de horas", fmtHoras(r.totalSegundos)], ["Faltas", r.tot.faltas], ["Atrasos", r.tot.atrasos, `${r.tot.atrasoMin} min`], ["Horas extras", fmtMin(r.tot.extraMin)],
+    ...(r.legal ? [["Horas noturnas (reais)", fmtHoras(r.legal.noturnoSeg)], ["Horas noturnas (reduzidas, 52m30s)", fmtHoras(r.legal.noturnoFictoSeg)], ["Horas em feriado", fmtHoras(r.legal.feriadoSeg)]] : []));
   return paraCSV(linhas);
 }
 
 export function csvFrequencia(mes, linhas) {
-  return paraCSV([["Frequência", mes], [], ["Nome", "Horas", "Dias previstos", "Presentes", "Faltas", "Atrasos", "Atraso total (min)", "Horas extras", "Folgas", "Dias sem saída", "Registros sem facial"],
-    ...linhas.map((l) => [l.nome, fmtHoras(l.totalSegundos), l.previstos, l.presentes, l.faltas, l.atrasos, l.atrasoMin, fmtMin(l.extraMin), l.folgas, l.incompletos, l.semFacial])]);
+  return paraCSV([["Frequência", mes], [], ["Nome", "Horas", "Dias previstos", "Presentes", "Faltas", "Atrasos", "Atraso total (min)", "Horas extras", "Folgas", "Dias sem saída", "Registros sem facial", "Noturnas (reais)", "Noturnas (reduzidas)", "Horas em feriado", "Dias intervalo abaixo do mínimo", "Dias descanso < 11 h"],
+    ...linhas.map((l) => [l.nome, fmtHoras(l.totalSegundos), l.previstos, l.presentes, l.faltas, l.atrasos, l.atrasoMin, fmtMin(l.extraMin), l.folgas, l.incompletos, l.semFacial,
+      fmtHoras(l.noturnoSeg || 0), fmtHoras(l.noturnoFictoSeg || 0), fmtHoras(l.feriadoSeg || 0), l.diasIntervalo || 0, l.diasInterjornada || 0])]);
 }

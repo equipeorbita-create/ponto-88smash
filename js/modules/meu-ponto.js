@@ -9,6 +9,8 @@ import { ultimoEfetivo } from "../core/quiosque.js";
 import { mesesDisponiveis, nomeMes, janelaMes, montarMes, validarAjuste, STATUS_DIA, STATUS_AJUSTE, MAX_DIAS_AJUSTE } from "../core/historico.js";
 import { esc } from "../core/cadastro.js";
 import { NOMES_DIAS, diaSemana } from "../core/rotinas.js";
+import { analisarLegal, feriadosDoMes, textoComprovante } from "../core/legal.js";
+import { carregarEmpresa } from "./dados-equipe.js";
 
 const btn = "rounded-xl px-4 py-3 font-semibold disabled:opacity-50";
 const btnMarca = `${btn} bg-marca text-creme hover:bg-marca-escuro`;
@@ -20,7 +22,7 @@ const dataBR = (dia) => dia.split("-").reverse().join("/");
 const SIT = { fora: "Fora do turno", trabalhando: "Trabalhando", intervalo: "Em intervalo", esquecido: "Turno anterior sem saída" };
 const COR_STATUS = { ok: "text-green-700", atraso: "text-amber-700", falta: "text-red-700", nao_chegou: "text-red-700", folga: "text-sky-700" };
 
-let raiz, eu, ultimo = null, ajustes = [];
+let raiz, eu, ultimo = null, ajustes = [], empresa = null, regsDoMes = [];
 
 export async function montar(el, perfil) {
   raiz = el; eu = perfil;
@@ -29,7 +31,9 @@ export async function montar(el, perfil) {
       <div id="agora"></div>
       <div id="ajuste"></div>
       <div id="historico"></div>
-    </div>`;
+    </div>
+    <dialog id="dlgC" class="rounded-2xl p-0 w-[min(28rem,95vw)] backdrop:bg-black/40"></dialog>`;
+  empresa = await carregarEmpresa().catch(() => ({ feriados: [] }));
   await Promise.all([desenharAgora(), desenharAjuste()]);
   desenharHistorico(mesesDisponiveis(Date.now())[0]);
 }
@@ -79,11 +83,11 @@ async function registrar(tipo) {
   if (!confirm(`Registrar ${TIPOS_PONTO[tipo].toUpperCase()} agora?`)) return;
   box.querySelectorAll("button").forEach((b) => (b.disabled = true));
   try {
-    await addDoc(collection(db, "ponto", eu.uid, "registros"), {
+    const ref = await addDoc(collection(db, "ponto", eu.uid, "registros"), {
       tipo, em: serverTimestamp(), origem: "ponto", metodo: "celular", verificacao: "login",
       por: eu.uid, porNome: eu.nome, semFoto: true,
     });
-    await desenharAgora(`✅ Registrado: ${TIPOS_PONTO[tipo]} às ${horaLocal(Date.now())}.`);
+    await desenharAgora(`✅ Registrado: ${TIPOS_PONTO[tipo]} às ${horaLocal(Date.now())}. Comprovante no histórico abaixo (código ${ref.id.slice(0, 8)}).`);
     desenharHistorico(raiz.querySelector("#mes")?.value || mesesDisponiveis(Date.now())[0]);
   } catch (e) {
     const t = e?.code?.includes("permission-denied") ? "Registro recusado. O ponto pelo celular pode ter sido bloqueado agora pelos donos: atualize a página." : erroAmigavel(e);
@@ -166,16 +170,18 @@ async function desenharHistorico(mes) {
     const folgas = fs.docs.map((d) => d.data());
     const ficha = fi.exists() ? fi.data() : {};
     if (box.querySelector("#mes").value !== mes) return; // trocou de mês no meio
-    const r = montarMes({ registros, edicoes, folgas, ficha, mes, agoraMs: Date.now() });
+    const r = analisarLegal(montarMes({ registros, edicoes, folgas, ficha, mes, agoraMs: Date.now() }), feriadosDoMes(mes, empresa?.feriados));
+    regsDoMes = r.dias.flatMap((d) => d.turnos.flatMap((t) => t.regs));
     alvo.innerHTML = resumo(r) + tabela(r);
+    alvo.querySelectorAll("[data-comp]").forEach((b) => (b.onclick = () => comprovante(regsDoMes.find((x) => x.id === b.dataset.comp))));
   } catch (e) { alvo.innerHTML = `<p class="text-red-700">${esc(erroAmigavel(e))}</p>`; }
 }
 
-function resumo({ tot, totalSegundos }) {
+function resumo({ tot, totalSegundos, legal }) {
   const it = (n, t, cor = "") => `<div class="rounded-xl bg-creme-claro p-3 text-center"><div class="text-2xl font-bold ${cor}">${n}</div><div class="text-xs text-stone-600">${t}</div></div>`;
   return `<div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
     ${it(fmtHoras(totalSegundos), "horas trabalhadas")}${it(tot.presentes, "dias presentes")}${it(tot.faltas, "faltas", tot.faltas ? "text-red-700" : "")}
-    ${it(tot.atrasos, "atrasos", tot.atrasos ? "text-amber-700" : "")}${it(fmtMin(tot.extraMin), "horas extras")}${it(tot.incompletos, "sem saída", tot.incompletos ? "text-amber-700" : "")}
+    ${it(tot.atrasos, "atrasos", tot.atrasos ? "text-amber-700" : "")}${it(fmtMin(tot.extraMin), "horas extras")}${it(fmtHoras(legal?.noturnoSeg || 0), "noturnas (22h–5h)")}
   </div>`;
 }
 
@@ -188,7 +194,7 @@ function registroTxt(r) {
   if (r.origem === "ponto") marcas.push("celular");
   if (r.motivoEdicao) marcas.push(`motivo: ${esc(r.motivoEdicao)}${r.editadoPorNome ? " · " + esc(r.editadoPorNome) : ""}`);
   const titulo = "";
-  return `<span class="inline-block mr-3 ${r.editado ? "text-sky-800" : ""}"${titulo}>${TIPOS_PONTO[r.tipo].replace("Início do intervalo", "Interv.").replace("Fim do intervalo", "Volta")} <b>${horaLocal(r.ms)}</b>${marcas.length ? ` <span class="text-xs text-stone-500">(${marcas.join(", ")})</span>` : ""}</span>`;
+  return `<button data-comp="${esc(r.id)}" class="inline-block mr-3 text-left hover:underline ${r.editado ? "text-sky-800" : ""}"${titulo}>${TIPOS_PONTO[r.tipo].replace("Início do intervalo", "Interv.").replace("Fim do intervalo", "Volta")} <b>${horaLocal(r.ms)}</b>${marcas.length ? ` <span class="text-xs text-stone-500">(${marcas.join(", ")})</span>` : ""}</button>`;
 }
 
 function tabela({ dias }) {
@@ -209,5 +215,28 @@ function tabela({ dias }) {
   return `<div class="mt-4 overflow-x-auto"><table class="w-full">
     <thead><tr class="text-left text-xs text-stone-500"><th class="pb-1">Dia</th><th class="pb-1">Registros</th><th class="pb-1 text-right">Horas</th><th class="pb-1">Situação</th></tr></thead>
     <tbody>${linhas || '<tr><td colspan="4" class="py-4 text-center text-stone-500">Nenhum registro neste mês.</td></tr>'}</tbody></table></div>
-    <p class="mt-2 text-xs text-stone-500">Registros em azul foram corrigidos pelos donos. Riscados foram anulados. O motivo aparece ao lado.</p>`;
+    <p class="mt-2 text-xs text-stone-500">Toque num registro para ver o <b>comprovante</b>. Registros em azul foram corrigidos pelos donos. Riscados foram anulados. O motivo aparece ao lado.</p>`;
+}
+
+// ---------- comprovante de um registro ----------
+function comprovante(r) {
+  if (!r) return;
+  const d = raiz.querySelector("#dlgC");
+  const texto = r.incluido
+    ? `Este registro foi incluído pelo dono (${r.editadoPorNome || "-"}) com o motivo: “${r.motivoEdicao || "-"}”.\n${TIPOS_PONTO[r.tipo]} em ${dataBR(diaLocal(r.ms))} às ${horaLocal(r.ms)}.`
+    : textoComprovante({ empresa, nome: eu.nome, tipoNome: TIPOS_PONTO[r.tipo], ms: r.msOriginal ?? r.ms, id: r.id, origem: r.origem, metodo: r.metodo })
+      + (r.editado ? `\n\nCorrigido pelo dono para ${TIPOS_PONTO[r.tipo]} às ${horaLocal(r.ms)} (${dataBR(diaLocal(r.ms))}). Motivo: ${r.motivoEdicao || "-"}` : "");
+  d.innerHTML = `<div class="p-5">
+    <h3 class="font-titulo text-2xl text-marca">Comprovante</h3>
+    <pre class="mt-3 whitespace-pre-wrap text-sm bg-creme-claro rounded-lg p-3 font-mono">${esc(texto)}</pre>
+    <p id="cMsg" class="text-sm text-green-700 min-h-[1.25rem] mt-1"></p>
+    <div class="flex gap-2 justify-end flex-wrap">
+      ${navigator.share ? `<button id="cShare" class="${btnLinha}">Compartilhar</button>` : ""}
+      <button id="cCopiar" class="${btnLinha}">Copiar</button>
+      <button id="cFechar" class="${btnMarca}">Fechar</button>
+    </div></div>`;
+  d.showModal();
+  d.querySelector("#cFechar").onclick = () => d.close();
+  d.querySelector("#cCopiar").onclick = async () => { try { await navigator.clipboard.writeText(texto); d.querySelector("#cMsg").textContent = "Copiado!"; } catch { d.querySelector("#cMsg").textContent = "Não foi possível copiar."; } };
+  d.querySelector("#cShare")?.addEventListener("click", () => navigator.share({ title: "Comprovante de ponto", text: texto }).catch(() => {}));
 }

@@ -1,5 +1,5 @@
 // Leitura dos dados da equipe no Firestore (usado pelo Início e pela Equipe).
-import { collection, query, where, orderBy, getDocs, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { collection, query, where, orderBy, getDocs, getDoc, doc, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { db } from "../firebase.js";
 import { BATEM_PONTO } from "../core/cadastro.js";
 
@@ -40,4 +40,12 @@ export function baixarArquivo(nome, conteudo, tipo = "text/csv;charset=utf-8") {
   const a = Object.assign(document.createElement("a"), { href: url, download: nome });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// Dados da empresa e feriados locais (config/empresa). Padrão até o dono salvar na tela Fechamento.
+export const EMPRESA_PADRAO = { nome: "Hamburgueria 88 Smash LTDA", cnpj: "46.393.861/0001-88" };
+export async function carregarEmpresa() {
+  const s = await getDoc(doc(db, "config", "empresa"));
+  const padrao = { nome: EMPRESA_PADRAO.nome, cnpj: EMPRESA_PADRAO.cnpj, feriados: [] };
+  return s.exists() ? { ...padrao, ...s.data() } : padrao;
 }

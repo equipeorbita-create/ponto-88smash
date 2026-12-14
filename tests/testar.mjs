@@ -8,6 +8,7 @@ import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSe
 import { listaDoTablet, ultimoEfetivo, avaliarCadastro, carimbo, iniciais } from "../js/core/quiosque.js";
 import { mesesDisponiveis, nomeMes, montarMes, validarAjuste } from "../js/core/historico.js";
 import { situacaoHoje, contarCategorias, ordenarHoje, linhaFrequencia, csvEspelho, csvFrequencia, paraCSV } from "../js/core/equipe.js";
+import { segundosNoturnos, noturnoFicto, intervaloExigido, feriadosNacionais, feriadosDoMes, analisarLegal, textoComprovante } from "../js/core/legal.js";
 import { distancia, consistente, reconhece, mediaDescritores, validoModelo } from "../js/core/facial.js";
 
 let ok = 0, falhou = 0;
@@ -241,6 +242,41 @@ t("frequência e CSV", () => {
   const r = montarMes({ registros: regs, edicoes: [], folgas: [], ficha, mes: "2026-12", agoraMs: H("2026-12-02", "10:00") });
   const e = csvEspelho("Ana", "2026-12", r);
   assert.match(e, /01\/12\/2026;Ter;Entrada 17:15 \| Saída 23:30;6h15;Atraso;15/);
+});
+
+// legal (Fase 6)
+t("hora noturna", () => {
+  assert.equal(segundosNoturnos(H("2026-12-14", "18:00"), H("2026-12-15", "02:00")), 4 * 3600);
+  assert.equal(segundosNoturnos(H("2026-12-14", "18:00"), H("2026-12-15", "02:00"), [[H("2026-12-14", "23:00"), H("2026-12-14", "23:30")]]), 3.5 * 3600);
+  assert.equal(segundosNoturnos(H("2026-12-15", "04:00"), H("2026-12-15", "08:00")), 3600);
+  assert.equal(segundosNoturnos(H("2026-12-14", "10:00"), H("2026-12-14", "18:00")), 0);
+  assert.equal(segundosNoturnos(H("2026-12-14", "21:00"), H("2026-12-15", "06:00")), 7 * 3600);
+  assert.ok(Math.abs(noturnoFicto(4 * 3600) / 3600 - 4.5714) < 1e-3);
+});
+t("intervalo exigido", () => { assert.equal(intervaloExigido(7 * 3600), 3600); assert.equal(intervaloExigido(6 * 3600), 900); assert.equal(intervaloExigido(4 * 3600), 0); });
+t("feriados", () => {
+  const f = feriadosNacionais(2026); assert.equal(f.get("2026-04-03"), "Sexta-feira Santa"); assert.equal(f.get("2026-11-20"), "Dia da Consciência Negra"); assert.equal(f.size, 10);
+  assert.ok(feriadosNacionais(2025).has("2025-04-18")); assert.ok(feriadosNacionais(2027).has("2027-03-26"));
+  const m = feriadosDoMes("2026-03", [{ data: "2026-03-19", nome: "São José" }, { data: "2026-04-01", nome: "x" }]);
+  assert.equal(m.size, 1); assert.equal(m.get("2026-03-19"), "São José");
+});
+t("análise legal do mês", () => {
+  const ficha = { horaEntrada: "18:00", horaSaida: "02:00", dias: [0, 1, 2, 3, 4, 5, 6] };
+  const regs = [
+    { id: "a", tipo: "entrada", ms: H("2026-12-24", "18:00") }, { id: "b", tipo: "intervalo_inicio", ms: H("2026-12-24", "22:00") },
+    { id: "c", tipo: "intervalo_fim", ms: H("2026-12-24", "22:30") }, { id: "d", tipo: "saida", ms: H("2026-12-25", "02:00") },
+    { id: "e", tipo: "entrada", ms: H("2026-12-25", "12:00") }, { id: "f", tipo: "saida", ms: H("2026-12-25", "17:00") },
+  ];
+  const r = analisarLegal(montarMes({ registros: regs, ficha, mes: "2026-12", agoraMs: H("2026-12-31", "10:00") }), feriadosDoMes("2026-12"));
+  const d24 = r.dias.find((d) => d.dia === "2026-12-24"), d25 = r.dias.find((d) => d.dia === "2026-12-25");
+  assert.equal(d24.noturnoSeg, 3.5 * 3600); assert.equal(d24.alertaIntervalo, true, "7,5 h com só 30 min");
+  assert.equal(d25.feriado, "Natal"); assert.equal(d25.feriadoSeg, 5 * 3600); assert.equal(d25.alertaInterjornada, true, "só 10 h de descanso");
+  assert.equal(d25.alertaIntervalo, true, "5 h sem pausa de 15 min");
+  assert.equal(r.legal.feriadosTrabalhados, 1); assert.equal(r.legal.diasInterjornada, 1);
+});
+t("comprovante", () => {
+  const txt = textoComprovante({ empresa: { nome: "88 Smash", cnpj: "00.000.000/0001-00" }, nome: "Ana", tipoNome: "Entrada", ms: H("2026-12-14", "17:05"), id: "abc", origem: "quiosque", metodo: "facial" });
+  assert.match(txt, /CNPJ 00\.000\.000\/0001-00/); assert.match(txt, /14\/12\/2026, 17:05:00/); assert.match(txt, /tablet da loja · verificação: facial/); assert.match(txt, /Código: abc/);
 });
 
 console.log(`\n${ok} testes ok, ${falhou} falharam.`);

@@ -55,13 +55,13 @@ export function agruparTurnos(registros) {
   for (const r of regs) {
     if (r.tipo === "entrada") {
       if (t) fecha(true);
-      t = { dia: diaLocal(r.ms), inicio: r.ms, fim: null, segundos: null, intervalo: 0, interIni: null, regs: [r], incompleto: false };
+      t = { dia: diaLocal(r.ms), inicio: r.ms, fim: null, segundos: null, intervalo: 0, interIni: null, pausas: [], regs: [r], incompleto: false };
     } else if (!t) {
       turnos.push({ dia: diaLocal(r.ms), inicio: null, fim: null, segundos: null, incompleto: true, orfao: true, regs: [r] });
     } else {
       t.regs.push(r);
       if (r.tipo === "intervalo_inicio") t.interIni = r.ms;
-      else if (r.tipo === "intervalo_fim" && t.interIni) { t.intervalo += (r.ms - t.interIni) / 1000; t.interIni = null; }
+      else if (r.tipo === "intervalo_fim" && t.interIni) { t.intervalo += (r.ms - t.interIni) / 1000; t.pausas.push([t.interIni, r.ms]); t.interIni = null; }
       else if (r.tipo === "saida") { t.fim = r.ms; t.segundos = Math.max(0, (r.ms - t.inicio) / 1000 - t.intervalo); t.incompleto = false; turnos.push(t); t = null; }
     }
   }

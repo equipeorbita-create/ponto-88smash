@@ -10,6 +10,17 @@
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="js/tema.js"></script>
+  <style>
+    /* Fechamento do mês: na impressão, só o relatório aparece; cada funcionário numa página */
+    #impressao { display: none; }
+    @media print {
+      @page { size: A4; margin: 12mm; }
+      body > *:not(#impressao) { display: none !important; }
+      #impressao { display: block !important; }
+      #impressao .pagina { break-after: page; page-break-after: always; }
+      body { background: #fff !important; }
+    }
+  </style>
 </head>
 <body class="min-h-screen bg-creme-claro text-stone-900">
   <header class="bg-marca text-creme">

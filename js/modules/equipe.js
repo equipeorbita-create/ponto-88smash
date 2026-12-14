@@ -7,9 +7,11 @@ import { validarEdicao } from "../core/ponto-edicao.js";
 import { TIPOS_FOLGA, previstoNoDia, semana, msDe, fmtMin } from "../core/escala.js";
 import { mesesDisponiveis, nomeMes, janelaMes, montarMes, STATUS_DIA, STATUS_AJUSTE } from "../core/historico.js";
 import { linhaFrequencia, csvEspelho, csvFrequencia } from "../core/equipe.js";
+import { analisarLegal, feriadosDoMes } from "../core/legal.js";
 import { NOMES_DIAS, diaSemana, somaDias } from "../core/rotinas.js";
 import { esc } from "../core/cadastro.js";
-import { carregarBase, registrosPeriodo, baixarArquivo, ms } from "./dados-equipe.js";
+import { carregarBase, carregarEmpresa, registrosPeriodo, baixarArquivo, ms } from "./dados-equipe.js";
+import { abaFechamento } from "./fechamento.js";
 
 const btn = "rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-50";
 const btnMarca = `${btn} bg-marca text-creme hover:bg-marca-escuro`;
@@ -18,9 +20,9 @@ const campo = "mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 focus:ou
 const sel = "rounded-lg border border-stone-300 px-3 py-2";
 const dataBR = (d) => d.split("-").reverse().join("/");
 const COR_STATUS = { ok: "text-green-700", atraso: "text-amber-700", falta: "text-red-700", nao_chegou: "text-red-700", folga: "text-sky-700" };
-const ABAS = { espelho: "Espelho de ponto", escala: "Escala", frequencia: "Frequência", ajustes: "Ajustes" };
+const ABAS = { espelho: "Espelho de ponto", escala: "Escala", frequencia: "Frequência", ajustes: "Ajustes", fechamento: "Fechamento do mês" };
 
-let raiz, eu, dono, base, estado;
+let raiz, eu, dono, base, estado, empresa;
 
 export async function montar(el, perfil) {
   raiz = el; eu = perfil; dono = perfil.papel === "admin";
@@ -32,7 +34,7 @@ export async function montar(el, perfil) {
       <div id="corpo" class="p-4">Carregando…</div>
     </section>
     <dialog id="dlg" class="rounded-2xl p-0 w-[min(30rem,95vw)] backdrop:bg-black/40"></dialog>`;
-  try { base = await carregarBase(); } catch (e) { raiz.querySelector("#corpo").innerHTML = `<p class="text-red-700">${esc(erroAmigavel(e))}</p>`; return; }
+  try { [base, empresa] = await Promise.all([carregarBase(), carregarEmpresa()]); } catch (e) { raiz.querySelector("#corpo").innerHTML = `<p class="text-red-700">${esc(erroAmigavel(e))}</p>`; return; }
   estado.uid = base.pessoas.find((p) => p.ativo)?.uid || base.pessoas[0]?.uid || null;
   trocarAba(estado.aba);
 }
@@ -42,7 +44,8 @@ function trocarAba(aba) {
   raiz.querySelector("#abas").innerHTML = Object.entries(ABAS).map(([k, v]) =>
     `<button data-aba="${k}" class="px-4 py-2 rounded-t-lg text-sm font-medium whitespace-nowrap ${k === aba ? "bg-creme-claro text-marca border border-b-0 border-creme-escuro" : "text-stone-600 hover:text-marca"}">${v}</button>`).join("");
   raiz.querySelectorAll("#abas button").forEach((b) => (b.onclick = () => trocarAba(b.dataset.aba)));
-  ({ espelho: abaEspelho, escala: abaEscala, frequencia: abaFrequencia, ajustes: abaAjustes })[aba]();
+  ({ espelho: abaEspelho, escala: abaEscala, frequencia: abaFrequencia, ajustes: abaAjustes,
+    fechamento: () => abaFechamento({ alvo: corpo(), base, empresa, dono, eu, mesInicial: estado.mes, aoMudarEmpresa: (e) => { empresa = e; } }) })[aba]();
 }
 const corpo = () => raiz.querySelector("#corpo");
 const nomeDe = (uid) => base.pessoas.find((p) => p.uid === uid)?.nome || "?";
@@ -83,7 +86,7 @@ async function abaEspelho() {
     const { ini, fim } = janelaMes(mes);
     const registros = await registrosPeriodo(uid, ini, fim);
     if (uid !== estado.uid || mes !== estado.mes || estado.aba !== "espelho") return;
-    const r = montarMes({ registros, edicoes: base.edicoesDe(uid), folgas: base.folgasDe(uid), ficha: base.fichaDe(uid), mes, agoraMs: Date.now() });
+    const r = analisarLegal(montarMes({ registros, edicoes: base.edicoesDe(uid), folgas: base.folgasDe(uid), ficha: base.fichaDe(uid), mes, agoraMs: Date.now() }), feriadosDoMes(mes, empresa.feriados));
     corpo().querySelector("#csv").onclick = () => baixarArquivo(`espelho-${nome.replace(/\W+/g, "-")}-${mes}.csv`, csvEspelho(nome, mes, r));
     corpo().querySelector("#incluir")?.addEventListener("click", () => editar({ acao: "incluir", uid, dia: diaLocal(Date.now()) }));
     const hoje = diaLocal(Date.now());
@@ -94,7 +97,8 @@ async function abaEspelho() {
         return `<span ${dono ? 'role="button" tabindex="0"' : ""} data-reg="${esc(x.id)}" class="inline-flex items-center gap-1 rounded-lg border px-2 py-1 mr-1 mb-1 text-sm ${x.editado ? "border-sky-300 bg-sky-50 text-sky-900" : "border-stone-200 bg-white"} ${dono ? "hover:border-marca cursor-pointer" : ""}" title="${x.motivoEdicao ? "Motivo: " + esc(x.motivoEdicao) : ""}">
           ${TIPOS_PONTO[x.tipo].replace("Início do intervalo", "Interv.").replace("Fim do intervalo", "Volta")} <b>${horaLocal(x.ms)}</b>${marcas.length ? `<span class="text-xs text-stone-500">(${marcas.join(", ")})</span>` : ""}${x.foto ? ` <a href="${esc(x.foto)}" target="_blank" rel="noopener" class="text-xs" title="Foto de conferência">📷</a>` : ""}</span>`;
       }).join("") + d.anulados.map((x) => `<span class="inline-block mr-1 mb-1 text-sm text-stone-400" title="Anulado: ${esc(x.motivoEdicao || "")}"><s>${TIPOS_PONTO[x.tipo]} ${horaLocal(x.ms)}</s></span>`).join("");
-      const extra = [d.atrasoMin ? `atraso ${d.atrasoMin} min` : "", d.extraMin ? `extra ${fmtMin(d.extraMin)}` : "", d.folga ? TIPOS_FOLGA[d.folga] : "", d.turnos.some((t) => t.incompleto && !t.orfao) ? "sem saída" : ""].filter(Boolean).join(" · ");
+      const extra = [d.feriado ? `🎉 ${esc(d.feriado)}` : "", d.atrasoMin ? `atraso ${d.atrasoMin} min` : "", d.extraMin ? `extra ${fmtMin(d.extraMin)}` : "", d.noturnoSeg ? `noturno ${fmtHoras(d.noturnoSeg)}` : "", d.folga ? TIPOS_FOLGA[d.folga] : "", d.turnos.some((t) => t.incompleto && !t.orfao) ? "sem saída" : "",
+        d.alertaIntervalo ? '<span class="text-red-700">⚠ intervalo abaixo do mínimo</span>' : "", d.alertaInterjornada ? '<span class="text-red-700">⚠ descanso &lt; 11 h</span>' : ""].filter(Boolean).join(" · ");
       return `<tr class="border-t border-stone-200 align-top">
         <td class="py-2 pr-2 whitespace-nowrap"><b>${d.dia.slice(8)}</b> <span class="text-xs text-stone-500">${NOMES_DIAS[diaSemana(d.dia)]}</span></td>
         <td class="py-2 pr-2">${regs || '<span class="text-stone-400 text-sm">—</span>'}${dono ? ` <button data-incluir="${d.dia}" class="text-xs text-marca underline">+ incluir</button>` : ""}</td>
@@ -104,7 +108,8 @@ async function abaEspelho() {
     const alvo = corpo().querySelector("#esp");
     alvo.innerHTML = `<div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
         ${it(fmtHoras(r.totalSegundos), "horas")}${it(r.tot.presentes, "presentes")}${it(r.tot.faltas, "faltas", r.tot.faltas ? "text-red-700" : "")}
-        ${it(`${r.tot.atrasos} (${r.tot.atrasoMin} min)`, "atrasos", r.tot.atrasos ? "text-amber-700" : "")}${it(fmtMin(r.tot.extraMin), "horas extras")}${it(r.tot.incompletos, "sem saída", r.tot.incompletos ? "text-amber-700" : "")}</div>
+        ${it(`${r.tot.atrasos} (${r.tot.atrasoMin} min)`, "atrasos", r.tot.atrasos ? "text-amber-700" : "")}${it(fmtMin(r.tot.extraMin), "horas extras")}${it(r.tot.incompletos, "sem saída", r.tot.incompletos ? "text-amber-700" : "")}
+        ${it(fmtHoras(r.legal.noturnoSeg), "noturnas (22h–5h)")}${it(fmtHoras(r.legal.feriadoSeg), "em feriado")}${it(r.legal.diasIntervalo + r.legal.diasInterjornada, "alertas de descanso", r.legal.diasIntervalo + r.legal.diasInterjornada ? "text-red-700" : "")}</div>
       <div class="mt-4 overflow-x-auto"><table class="w-full"><thead><tr class="text-left text-xs text-stone-500"><th>Dia</th><th>Registros ${dono ? "(toque para corrigir)" : ""}</th><th class="text-right">Horas</th><th>Situação</th></tr></thead>
       <tbody>${linhas || '<tr><td colspan="4" class="py-4 text-center text-stone-500">Nenhum registro.</td></tr>'}</tbody></table></div>
       <p class="mt-2 text-xs text-stone-500">Azul = corrigido pelo dono · riscado = anulado · 📷 = foto de conferência (abre no Drive, só para quem tem acesso à pasta). O registro original nunca é apagado: toda correção fica guardada com o motivo.</p>`;
@@ -209,18 +214,19 @@ async function abaFrequencia() {
   try {
     const linhas = await Promise.all(base.pessoas.map(async (p) => linhaFrequencia({
       uid: p.uid, nome: p.nome + (p.ativo ? "" : " (desativado)"), registros: await registrosPeriodo(p.uid, ini, fim),
-      edicoes: base.edicoesDe(p.uid), folgas: base.folgasDe(p.uid), ficha: base.fichaDe(p.uid), mes, agoraMs: agora,
+      edicoes: base.edicoesDe(p.uid), folgas: base.folgasDe(p.uid), ficha: base.fichaDe(p.uid), mes, agoraMs: agora, feriados: feriadosDoMes(mes, empresa.feriados),
     })));
     if (mes !== estado.mes || estado.aba !== "frequencia") return;
     const vis = linhas.filter((l) => l.totalSegundos || l.previstos || !l.nome.endsWith("(desativado)"));
     const b = corpo().querySelector("#csv"); b.disabled = false; b.onclick = () => baixarArquivo(`frequencia-${mes}.csv`, csvFrequencia(mes, vis));
     const n = (v, cor) => `<td class="py-2 px-2 text-center ${v ? cor : "text-stone-400"}">${v}</td>`;
     corpo().querySelector("#freq").innerHTML = `<div class="overflow-x-auto"><table class="w-full text-sm">
-      <thead><tr class="text-xs text-stone-500"><th class="text-left">Nome</th><th>Horas</th><th>Previstos</th><th>Presentes</th><th>Faltas</th><th>Atrasos</th><th>Atraso total</th><th>Extras</th><th>Folgas</th><th>Sem saída</th><th>Sem facial</th></tr></thead>
+      <thead><tr class="text-xs text-stone-500"><th class="text-left">Nome</th><th>Horas</th><th>Previstos</th><th>Presentes</th><th>Faltas</th><th>Atrasos</th><th>Atraso total</th><th>Extras</th><th>Folgas</th><th>Sem saída</th><th>Sem facial</th><th>Noturnas</th><th>Feriado</th><th>Alertas</th></tr></thead>
       <tbody>${vis.map((l) => `<tr class="border-t border-stone-200"><td class="py-2 pr-2 font-medium"><button data-uid="${l.uid}" class="underline decoration-dotted text-left">${esc(l.nome)}</button></td>
         <td class="py-2 px-2 text-center font-semibold">${fmtHoras(l.totalSegundos)}</td>${n(l.previstos, "")}${n(l.presentes, "text-green-700")}${n(l.faltas, "text-red-700 font-semibold")}${n(l.atrasos, "text-amber-700")}
-        <td class="py-2 px-2 text-center ${l.atrasoMin ? "text-amber-700" : "text-stone-400"}">${l.atrasoMin} min</td><td class="py-2 px-2 text-center">${fmtMin(l.extraMin)}</td>${n(l.folgas, "text-sky-700")}${n(l.incompletos, "text-amber-700")}${n(l.semFacial, "text-sky-700")}</tr>`).join("") || '<tr><td colspan="11" class="py-4 text-center text-stone-500">Ninguém neste mês.</td></tr>'}</tbody></table></div>
-      <p class="mt-2 text-xs text-stone-500">Atraso conta acima de 10 min de tolerância; hora extra acima de 15 min sobre a jornada. Toque no nome para abrir o espelho.</p>`;
+        <td class="py-2 px-2 text-center ${l.atrasoMin ? "text-amber-700" : "text-stone-400"}">${l.atrasoMin} min</td><td class="py-2 px-2 text-center">${fmtMin(l.extraMin)}</td>${n(l.folgas, "text-sky-700")}${n(l.incompletos, "text-amber-700")}${n(l.semFacial, "text-sky-700")}
+        <td class="py-2 px-2 text-center">${fmtHoras(l.noturnoSeg)}</td><td class="py-2 px-2 text-center">${fmtHoras(l.feriadoSeg)}</td>${n(l.diasIntervalo + l.diasInterjornada, "text-red-700 font-semibold")}</tr>`).join("") || '<tr><td colspan="14" class="py-4 text-center text-stone-500">Ninguém neste mês.</td></tr>'}</tbody></table></div>
+      <p class="mt-2 text-xs text-stone-500">Atraso conta acima de 10 min de tolerância; hora extra acima de 15 min sobre a jornada. Noturnas = horas reais entre 22h e 5h. Alertas = dias com intervalo abaixo do mínimo ou descanso menor que 11 h entre turnos. Toque no nome para abrir o espelho.</p>`;
     corpo().querySelectorAll("#freq [data-uid]").forEach((b) => (b.onclick = () => { estado.uid = b.dataset.uid; trocarAba("espelho"); }));
   } catch (e) { corpo().querySelector("#freq").innerHTML = `<p class="text-red-700">${esc(erroAmigavel(e))}</p>`; }
 }

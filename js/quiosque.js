@@ -311,13 +311,13 @@ async function registrar(tipo) {
     } catch (e) { console.warn("foto", e); }
   }
   try {
-    await addDoc(collection(db, "ponto", p.uid, "registros"), {
+    const ref = await addDoc(collection(db, "ponto", p.uid, "registros"), {
       tipo, em: serverTimestamp(), origem: "quiosque",
       metodo: sess.metodo, verificacao: sess.metodo, distancia: sess.distancia ?? null,
       foto, semFoto: !foto, por: p.uid, porNome: p.nome, quiosque: tablet.uid,
     });
     desligarCamera();
-    mensagem("✅ Registrado!", `<b>${esc(p.nome)}</b><br>${TIPOS_PONTO[tipo]} às <b>${horaLocal(Date.now())}</b>${sess.metodo === "senha" ? "<br><span class='text-base text-stone-500'>(registro sem facial)</span>" : ""}${foto ? "" : "<br><span class='text-base text-stone-500'>(sem foto de conferência)</span>"}`);
+    mensagem("✅ Registrado!", `<b>${esc(p.nome)}</b><br>${TIPOS_PONTO[tipo]} às <b>${horaLocal(Date.now())}</b>${sess.metodo === "senha" ? "<br><span class='text-base text-stone-500'>(registro sem facial)</span>" : ""}${foto ? "" : "<br><span class='text-base text-stone-500'>(sem foto de conferência)</span>"}<br><span class='text-sm text-stone-500'>Comprovante: código ${ref.id.slice(0, 8)} · veja em “Meu ponto” no celular</span>`);
     const g = geracao;
     setTimeout(() => { if (g === geracao) inicio(); }, TEMPO_FIM);
     ocupado = false;
