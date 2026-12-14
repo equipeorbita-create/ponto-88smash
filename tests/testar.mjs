@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { diaSemana, somaDias } from "../js/core/rotinas.js";
 import { proximosTipos, esperaBatida, situacao, agruparTurnos, totalSegundos, diaLocal, fmtHoras, inicioMesMs, fimMesMs } from "../js/core/ponto.js";
 import { aplicarEdicoes, validarEdicao } from "../js/core/ponto-edicao.js";
-import { analisarDia, analisarMes, previstoNoDia, jornadaHoras, msDe, semana } from "../js/core/escala.js";
+import { analisarDia, analisarMes, previstoNoDia, jornadaHoras, msDe, semana, escalaSemanal, resumoEscala, temEscala } from "../js/core/escala.js";
 import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc, validarTrocaSenha } from "../js/core/cadastro.js";
 import { listaDoTablet, ultimoEfetivo, avaliarCadastro, carimbo, iniciais } from "../js/core/quiosque.js";
 import { mesesDisponiveis, nomeMes, montarMes, validarAjuste } from "../js/core/historico.js";
@@ -82,7 +82,7 @@ t("validar edição", () => {
 
 // escala
 const ficha = { horaEntrada: "17:00", horaSaida: "23:00", dias: [1, 2, 3, 4, 5, 6] }; // seg a sáb
-t("jornada pela ficha e pela madrugada", () => { assert.equal(jornadaHoras(ficha), 6); assert.equal(jornadaHoras({ horaEntrada: "18:00", horaSaida: "02:00" }), 8); });
+t("jornada pela ficha e pela madrugada", () => { assert.equal(jornadaHoras(ficha), 6); assert.equal(jornadaHoras({}, { entrada: "18:00", saida: "02:00" }), 8); });
 t("domingo não escalado; folga", () => {
   assert.equal(previstoNoDia(ficha, [], "2026-12-13").trabalha, false);
   assert.equal(previstoNoDia(ficha, [{ data: "2026-12-14", tipo: "atestado" }], "2026-12-14").folga, "atestado");
@@ -130,18 +130,19 @@ t("validar usuário", () => {
   assert.equal(validarUsuario({ nome: "Ana", email: "ana@x.com", papel: "funcionario", senha: "123" }), "A senha precisa ter pelo menos 6 caracteres.");
   assert.equal(validarUsuario({ nome: "Ana", papel: "gerente" }, false), null, "edição não exige e-mail/senha");
 });
-t("ficha: horário vazio é permitido (escala a definir)", () => {
-  const f = normalizarFicha({ cargo: " Chapeiro ", jornada: "", dias: [] });
+t("ficha: escala vazia é permitida (horário a definir)", () => {
+  const f = normalizarFicha({ cargo: " Chapeiro ", jornada: "", escala: {} });
   assert.equal(f.cargo, "Chapeiro"); assert.equal(f.jornada, null); assert.equal(validarFicha(f), null);
+  assert.equal(Object.values(f.escala).filter(Boolean).length, 0);
 });
-t("ficha: validações", () => {
-  assert.equal(validarFicha(normalizarFicha({ horaEntrada: "18:00", dias: ["1"] })), "Preencha entrada e saída no formato 00:00 (ou deixe as duas vazias).");
-  assert.equal(validarFicha(normalizarFicha({ horaEntrada: "18:00", horaSaida: "18:00", dias: ["1"] })), "Entrada e saída não podem ser iguais.");
-  assert.equal(validarFicha(normalizarFicha({ horaEntrada: "18:00", horaSaida: "02:00", dias: [] })), "Marque pelo menos um dia de trabalho.");
-  assert.equal(validarFicha(normalizarFicha({ horaEntrada: "18:00", horaSaida: "02:00", dias: ["5", "6", "5"], jornada: "7,5" })), null);
-  assert.deepEqual(normalizarFicha({ dias: ["6", "1", "6"] }).dias, [1, 6]);
+t("ficha: escala por dia e validações", () => {
+  assert.equal(validarFicha(normalizarFicha({ escala: { 1: { entrada: "18:00", saida: "" } } })), "Segunda: preencha a entrada e a saída (ou desmarque o dia).");
+  assert.equal(validarFicha(normalizarFicha({ escala: { 6: { entrada: "18:00", saida: "18:00" } } })), "Sábado: entrada e saída não podem ser iguais.");
+  assert.equal(validarFicha(normalizarFicha({ escala: { 1: { entrada: "17:00", saida: "23:00" }, 5: { entrada: "18:00", saida: "02:00" } }, jornada: "7,5" })), null);
   assert.equal(normalizarFicha({ jornada: "7,5" }).jornada, 7.5);
-  assert.equal(validarFicha(normalizarFicha({ jornada: "30", dias: [] })), "Jornada deve ficar entre 0 e 24 horas (ou vazia).");
+  assert.equal(validarFicha(normalizarFicha({ jornada: "30" })), "Jornada deve ficar entre 0 e 24 horas (ou vazia).");
+  const antiga = normalizarFicha({ horaEntrada: "17:00", horaSaida: "23:00", dias: ["1", "3"] });
+  assert.deepEqual(antiga.escala[1], { entrada: "17:00", saida: "23:00" }); assert.equal(antiga.escala[2], null, "converte a ficha antiga");
 });
 t("ordenar usuários e utilidades", () => {
   const l = ordenarUsuarios([{ nome: "Zé", papel: "funcionario", ativo: true }, { nome: "Tablet", papel: "quiosque", ativo: true }, { nome: "Bia", papel: "funcionario", ativo: false }, { nome: "Dono", papel: "admin", ativo: true }]);
@@ -286,6 +287,47 @@ t("trocar senha dentro do sistema", () => {
   assert.equal(validarTrocaSenha({ atual: "x", nova: "abcdef", repetir: "abcdeg" }), "A confirmação não é igual à nova senha.");
   assert.equal(validarTrocaSenha({ atual: "abcdef", nova: "abcdef", repetir: "abcdef" }), "A nova senha precisa ser diferente da atual.");
   assert.equal(validarTrocaSenha({ atual: "velha1", nova: "nova123", repetir: "nova123" }), null);
+});
+// escala livre por dia + dia extra (pedido do dono)
+t("escala diferente em cada dia da semana", () => {
+  const ficha = { escala: { 1: { entrada: "17:00", saida: "23:00" }, 5: { entrada: "18:00", saida: "02:00" }, 6: { entrada: "16:00", saida: "00:00" } } };
+  assert.equal(resumoEscala(ficha), "Seg 17:00–23:00 · Sex 18:00–02:00 · Sáb 16:00–00:00");
+  assert.equal(temEscala(ficha), true); assert.equal(temEscala({}), false);
+  // segunda 2026-12-14: 17h; sexta 2026-12-18: 18h às 2h (8 h de jornada)
+  assert.equal(previstoNoDia(ficha, [], "2026-12-14").entrada, "17:00");
+  assert.equal(previstoNoDia(ficha, [], "2026-12-15").trabalha, false, "terça é folga fixa");
+  const sexta = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-18", "18:20") }, { tipo: "saida", ms: H("2026-12-19", "02:40") }]);
+  const r = analisarDia({ ficha, turnos: sexta, dia: "2026-12-18", agoraMs: H("2026-12-20", "10:00") });
+  assert.equal(r.atrasoMin, 20, "atraso medido pelo horário da sexta"); assert.equal(r.extraMin, 20, "jornada da sexta = 8 h");
+  const seg = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-14", "17:00") }, { tipo: "saida", ms: H("2026-12-14", "23:30") }]);
+  assert.equal(analisarDia({ ficha, turnos: seg, dia: "2026-12-14", agoraMs: H("2026-12-15", "10:00") }).extraMin, 30, "jornada da segunda = 6 h");
+});
+t("horário diferente só num dia", () => {
+  const ficha = { escala: { 6: { entrada: "18:00", saida: "02:00" } } };
+  const folgas = [{ data: "2026-12-19", tipo: "horario", entrada: "16:00", saida: "00:00" }];
+  const p = previstoNoDia(ficha, folgas, "2026-12-19"); assert.equal(p.alterado, true); assert.equal(p.entrada, "16:00");
+  const tr = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-19", "16:15") }, { tipo: "saida", ms: H("2026-12-20", "00:00") }]);
+  const r = analisarDia({ ficha, folgas, turnos: tr, dia: "2026-12-19", agoraMs: H("2026-12-21", "10:00") });
+  assert.equal(r.atrasoMin, 15); assert.equal(r.status, "atraso");
+});
+t("dia extra lançado numa folga: todas as horas são extra", () => {
+  const ficha = { escala: { 1: { entrada: "17:00", saida: "23:00" } } };
+  const folgas = [{ data: "2026-12-15", tipo: "extra", entrada: "18:00", saida: "23:00" }]; // terça (folga fixa)
+  const tr = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-15", "18:00") }, { tipo: "intervalo_inicio", ms: H("2026-12-15", "20:00") }, { tipo: "intervalo_fim", ms: H("2026-12-15", "20:30") }, { tipo: "saida", ms: H("2026-12-15", "23:00") }]);
+  const r = analisarDia({ ficha, folgas, turnos: tr, dia: "2026-12-15", agoraMs: H("2026-12-16", "10:00") });
+  assert.equal(r.status, "extra"); assert.equal(r.extraMin, 270, "4h30 trabalhadas, todas extra");
+  const m = analisarMes({ ficha, folgas, turnos: tr, mes: "2026-12", agoraMs: H("2026-12-16", "10:00") });
+  assert.equal(m.tot.diasExtra, 1); assert.equal(m.tot.extraMin, 270);
+  // lançou extra e a pessoa não veio: falta
+  assert.equal(analisarDia({ ficha, folgas, turnos: [], dia: "2026-12-15", agoraMs: H("2026-12-16", "10:00") }).status, "falta");
+});
+t("trabalhou na folga sem lançamento: conta como extra e avisa", () => {
+  const ficha = { escala: { 1: { entrada: "17:00", saida: "23:00" } } };
+  const tr = agruparTurnos([{ tipo: "entrada", ms: H("2026-12-15", "17:00") }, { tipo: "saida", ms: H("2026-12-15", "21:00") }]);
+  const r = analisarDia({ ficha, turnos: tr, dia: "2026-12-15", agoraMs: H("2026-12-16", "10:00") });
+  assert.equal(r.status, "extra"); assert.equal(r.foraEscala, true); assert.equal(r.extraMin, 240);
+  // sem escala nenhuma definida: não dá para dizer que é extra
+  assert.equal(analisarDia({ ficha: {}, turnos: tr, dia: "2026-12-15", agoraMs: H("2026-12-16", "10:00") }).status, "sem_escala");
 });
 console.log(`\n${ok} testes ok, ${falhou} falharam.`);
 process.exit(falhou ? 1 : 0);

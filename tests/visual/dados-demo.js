@@ -11,7 +11,7 @@
 
   const pessoas = [
     { uid: "dono1", nome: "Davi Paiva", email: "dono@demo.test", papel: "admin", ativo: true },
-    { uid: "ger1", nome: "Ana Souza", email: "ana@demo.test", papel: "gerente", ativo: true, ficha: { horaEntrada: "10:00", horaSaida: "18:00", dias: [1, 2, 3, 4, 5, 6], cargo: "Gerente", admissao: "2026-03-02", telefone: "(88) 90000-0001" } },
+    { uid: "ger1", nome: "Ana Souza", email: "ana@demo.test", papel: "gerente", ativo: true, ficha: { horaEntrada: "10:00", horaSaida: "18:00", dias: [1, 2, 3, 4, 5, 6], escala: { 1: { entrada: "10:00", saida: "18:00" }, 2: { entrada: "10:00", saida: "18:00" }, 3: { entrada: "12:00", saida: "20:00" }, 4: { entrada: "10:00", saida: "18:00" }, 5: { entrada: "14:00", saida: "22:00" }, 6: { entrada: "16:00", saida: "00:00" } }, cargo: "Gerente", admissao: "2026-03-02", telefone: "(88) 90000-0001" } },
     { uid: "f1", nome: "Bruno Lima", email: "bruno@demo.test", papel: "funcionario", ativo: true, ficha: { horaEntrada: "18:00", horaSaida: "02:00", dias: [0, 2, 3, 4, 5, 6], cargo: "Chapeiro", admissao: "2026-05-04" } },
     { uid: "f2", nome: "Carla Mendes", email: "carla@demo.test", papel: "funcionario", ativo: true, ficha: { horaEntrada: "17:00", horaSaida: "23:00", dias: [1, 2, 3, 4, 5, 6], cargo: "Atendente", admissao: "2026-06-01" } },
     { uid: "f3", nome: "Diego Rocha", email: "diego@demo.test", papel: "funcionario", ativo: true, ficha: { cargo: "Auxiliar de cozinha", dias: [] } },
@@ -57,6 +57,12 @@
   docs["ajustes_ponto/a1"] = { uid: "f1", nome: "Bruno Lima", tipo: "saida", dia: somaDias(hoje, -1), em: ts(ms(somaDias(hoje, -1), "23:58") + 2 * 3600e3), justificativa: "Esqueci de bater a saída ontem", status: "pendente", criadoEm: ts(agora - 3 * 3600e3) };
   docs["ajustes_ponto/a2"] = { uid: "f2", nome: "Carla Mendes", tipo: "entrada", dia: somaDias(hoje, -6), em: ts(ms(somaDias(hoje, -6), "17:00")), justificativa: "Tablet sem internet", status: "aprovado", criadoEm: ts(agora - 6 * DIA), decididoPor: "dono1", decididoPorNome: "Davi Paiva", decididoEm: ts(agora - 5 * DIA) };
   docs["config/ponto"] = { permitirCelular: true };
+  // escala: dia extra numa folga (com horário) e horário diferente num dia
+  const segundaQueVem = somaDias(hoje, ((8 - dow(hoje)) % 7) || 7);
+  docs[`folgas/f2_${somaDias(segundaQueVem, -1)}`] = { uid: "f2", nome: "Carla Mendes", data: somaDias(segundaQueVem, -1), tipo: "extra", entrada: "17:00", saida: "23:00", obs: "Cobrir evento" };
+  docs[`folgas/f1_${somaDias(hoje, 4)}`] = { uid: "f1", nome: "Bruno Lima", data: somaDias(hoje, 4), tipo: "horario", entrada: "16:00", saida: "00:00", obs: "" };
+  const domPassado = somaDias(hoje, -dow(hoje) - 7); // Carla trabalhou num domingo (folga) sem lançamento
+  reg("f2", "entrada", ms(domPassado, "17:00")); reg("f2", "saida", ms(domPassado, "21:30"));
   docs["biometria/f2"] = { descritor: Array.from({ length: 128 }, (_, i) => Math.sin(i) / 10), versao: 1 };
   docs["consentimentos/f2"] = { aceito: true, cadastrada: true, versao: "v1", metodo: "tablet", nome: "Carla Mendes", em: ts(agora - 30 * DIA) };
 

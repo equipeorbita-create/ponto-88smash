@@ -7,7 +7,7 @@ import { db, auth, PAPEIS, erroAmigavel } from "../firebase.js";
 import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc, BATEM_PONTO } from "../core/cadastro.js";
 import { iniciais } from "../core/quiosque.js";
 import { NOMES_DIAS } from "../core/rotinas.js";
-import { jornadaHoras } from "../core/escala.js";
+import { escalaSemanal, duracaoHoras, hm } from "../core/escala.js";
 import { icone, toast, abrirModal, confirmar, esqueleto, vazio, erroBloco } from "../ui/ui.js";
 
 // App Firebase "secundário": cria a conta da pessoa sem deslogar o dono.
@@ -194,23 +194,29 @@ async function apagarRosto(u) {
 async function formFicha(u) {
   let f = {};
   try { const s = await getDoc(doc(db, "funcionarios", u.uid)); if (s.exists()) f = s.data(); } catch (e) { toast(erroAmigavel(e), "erro"); return; }
-  const dias = f.dias || [];
+  const sem = escalaSemanal(f), ordem = [1, 2, 3, 4, 5, 6, 0];
+  const linhaDia = (i) => `<div class="grid grid-cols-[4.5rem,1fr,1fr] items-center gap-2" data-linha="${i}">
+      <label class="relative"><input type="checkbox" name="t${i}" ${sem[i] ? "checked" : ""} class="peer sr-only" aria-label="Trabalha ${NOMES_DIAS[i]}">
+        <span class="flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-stone-300 text-sm font-semibold text-stone-700 peer-checked:border-marca peer-checked:bg-marca peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-marca">${NOMES_DIAS[i]}</span></label>
+      <label class="sr-only" for="e${i}">Entrada ${NOMES_DIAS[i]}</label><input id="e${i}" name="e${i}" type="time" value="${sem[i]?.entrada || ""}" class="campo mt-0">
+      <label class="sr-only" for="s${i}">Saída ${NOMES_DIAS[i]}</label><input id="s${i}" name="s${i}" type="time" value="${sem[i]?.saida || ""}" class="campo mt-0">
+      <p class="col-span-3 -mt-1 text-xs text-stone-600" data-info="${i}"></p></div>`;
   const d = abrirModal({
-    titulo: `Ficha · ${esc(u.nome)}`, subtitulo: "Horário e dias usados para calcular faltas, atrasos e horas extras.",
+    titulo: `Ficha · ${esc(u.nome)}`, subtitulo: "Horário de cada dia da semana. Usado para faltas, atrasos e horas extras.",
+    largura: "sm:w-[min(40rem,calc(100vw-2rem))]",
     corpo: `<div class="grid grid-cols-1 gap-3 xs:grid-cols-2">
         <label class="rotulo">Cargo<input name="cargo" class="campo" value="${esc(f.cargo || "")}" maxlength="40"></label>
         <label class="rotulo">Telefone<input name="telefone" type="tel" class="campo" value="${esc(f.telefone || "")}" maxlength="20"></label>
         <label class="rotulo">Admissão<input name="admissao" type="date" class="campo" value="${esc(f.admissao || "")}"></label>
-        <label class="rotulo">Jornada (h/dia)<input name="jornada" inputmode="decimal" class="campo" value="${f.jornada ?? ""}" placeholder="automática"></label>
-        <label class="rotulo">Entrada<input name="horaEntrada" type="time" class="campo" value="${esc(f.horaEntrada || "")}"></label>
-        <label class="rotulo">Saída<input name="horaSaida" type="time" class="campo" value="${esc(f.horaSaida || "")}"></label>
+        <label class="rotulo">Jornada fixa (h/dia) <span class="font-normal text-stone-600">opcional</span><input name="jornada" inputmode="decimal" class="campo" value="${f.jornada ?? ""}" placeholder="usa o horário de cada dia"></label>
       </div>
-      <p class="ajuda">Horário ainda não definido? Deixe entrada e saída vazias: a pessoa bate ponto normalmente, só não conta falta e atraso. Saída menor que a entrada = turno que passa da meia-noite.</p>
-      <fieldset><legend class="rotulo">Dias de trabalho</legend>
-        <div class="mt-1 grid grid-cols-7 gap-1">${NOMES_DIAS.map((n, i) => `<label class="relative"><input type="checkbox" name="dias" value="${i}" ${dias.includes(i) ? "checked" : ""} class="peer sr-only">
-          <span class="flex min-h-[44px] cursor-pointer items-center justify-center rounded-lg border border-stone-300 text-sm font-medium text-stone-700 peer-checked:border-marca peer-checked:bg-marca peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-marca">${n}</span></label>`).join("")}</div></fieldset>
-      <label class="rotulo">Observações<textarea name="obs" rows="2" class="campo" maxlength="500">${esc(f.obs || "")}</textarea></label>
-      <p id="jinfo" class="text-sm text-stone-700"></p>`,
+      <fieldset class="space-y-2"><legend class="rotulo">Escala da semana</legend>
+        <div class="grid grid-cols-[4.5rem,1fr,1fr] gap-2 text-xs font-medium text-stone-600"><span>Dia</span><span>Entrada</span><span>Saída</span></div>
+        ${ordem.map(linhaDia).join("")}
+        <button type="button" id="copiar" class="btn-discreto -ml-3">${icone("copiar", "w-4 h-4")}Usar o horário do 1º dia marcado em todos os marcados</button>
+      </fieldset>
+      <p class="ajuda">Dia desmarcado = folga fixa. Saída menor que a entrada = turno que passa da meia-noite. Para mudar só um dia específico (ex.: um sábado), use Equipe › Escala.</p>
+      <label class="rotulo">Observações<textarea name="obs" rows="2" class="campo" maxlength="500">${esc(f.obs || "")}</textarea></label>`,
     acoes: [{ valor: "cancelar", texto: "Cancelar" }, { valor: "ok", texto: "Salvar ficha", classe: "btn-primario" }],
     aoEnviar: async (form) => {
       const x = ler(form), erro = validarFicha(x);
@@ -220,7 +226,26 @@ async function formFicha(u) {
     },
   });
   const form = d.querySelector("form");
-  const ler = (fm) => normalizarFicha({ ...Object.fromEntries(new FormData(fm)), dias: new FormData(fm).getAll("dias") });
-  const info = () => { const j = jornadaHoras(ler(form)); d.querySelector("#jinfo").textContent = j ? `Jornada considerada: ${String(+j.toFixed(2)).replace(".", ",")} h por dia.` : ""; };
-  form.addEventListener("input", info); info();
+  const ler = (fm) => {
+    const fd = new FormData(fm), escala = {};
+    for (let i = 0; i < 7; i++) escala[i] = fd.get(`t${i}`) ? { entrada: fd.get(`e${i}`) || "", saida: fd.get(`s${i}`) || "" } : null;
+    return normalizarFicha({ ...Object.fromEntries(fd), escala });
+  };
+  const info = () => {
+    const x = ler(form);
+    for (let i = 0; i < 7; i++) {
+      const di = x.escala[i], p = d.querySelector(`[data-info="${i}"]`), linha = d.querySelector(`[data-linha="${i}"]`);
+      linha.querySelectorAll("input[type=time]").forEach((el) => { el.disabled = !di; });
+      p.textContent = di && hm(di.entrada) && hm(di.saida) && di.entrada !== di.saida ? `${String(+(x.jornada || duracaoHoras(di.entrada, di.saida)).toFixed(2)).replace(".", ",")} h${di.saida <= di.entrada ? " · passa da meia-noite" : ""}` : "";
+      p.hidden = !p.textContent;
+    }
+  };
+  d.querySelector("#copiar").onclick = () => {
+    const marcados = [1, 2, 3, 4, 5, 6, 0].filter((i) => form.querySelector(`[name=t${i}]`).checked);
+    if (!marcados.length) return;
+    const e = form.querySelector(`[name=e${marcados[0]}]`).value, s2 = form.querySelector(`[name=s${marcados[0]}]`).value;
+    marcados.forEach((i) => { form.querySelector(`[name=e${i}]`).value = e; form.querySelector(`[name=s${i}]`).value = s2; });
+    info();
+  };
+  form.addEventListener("input", info); form.addEventListener("change", info); info();
 }

@@ -2,7 +2,7 @@
 import { erroAmigavel } from "../firebase.js";
 import { TIPOS_PONTO, horaLocal, diaLocal, fmtHoras } from "../core/ponto.js";
 import { situacaoHoje, contarCategorias, ordenarHoje, CATEGORIAS } from "../core/equipe.js";
-import { TIPOS_FOLGA } from "../core/escala.js";
+import { TIPOS_FOLGA, temEscala } from "../core/escala.js";
 import { esc } from "../core/cadastro.js";
 import { iniciais } from "../core/quiosque.js";
 import { carregarBase, registrosPeriodo, ajustesPendentes } from "./dados-equipe.js";
@@ -31,7 +31,7 @@ async function desenhar(el, perfil, silencioso = false) {
     }))));
     if (!el.isConnected) return;
     const c = contarCategorias(linhas);
-    const semHorario = ativos.filter((p) => !base.fichaDe(p.uid).horaEntrada).length;
+    const semHorario = ativos.filter((p) => !temEscala(base.fichaDe(p.uid))).length;
     const semFacial = linhas.reduce((s, l) => s + l.semFacial, 0);
     const atrasaram = linhas.filter((l) => l.atrasoMin).length;
 

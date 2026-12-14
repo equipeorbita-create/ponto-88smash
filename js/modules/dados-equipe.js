@@ -18,12 +18,14 @@ export async function carregarBase() {
   const fichas = new Map(fs.docs.map((d) => [d.id, d.data()]));
   const folgas = fo.docs.map((d) => ({ id: d.id, ...d.data() }));
   const edicoes = es.docs.map((d) => { const x = d.data(); return { id: d.id, uid: x.uid, acao: x.acao, registroId: x.registroId, tipo: x.tipo, emNovo: ms(x.emNovo), motivo: x.motivo, porNome: x.porNome, ms: ms(x.em) || 0 }; });
-  return {
+  // as funções leem sempre as listas atuais do objeto (a tela troca base.folgas depois de salvar)
+  const base = {
     pessoas, fichas, folgas, edicoes,
-    fichaDe: (uid) => fichas.get(uid) || {},
-    folgasDe: (uid) => folgas.filter((f) => f.uid === uid),
-    edicoesDe: (uid) => edicoes.filter((e) => e.uid === uid),
+    fichaDe: (uid) => base.fichas.get(uid) || {},
+    folgasDe: (uid) => base.folgas.filter((f) => f.uid === uid),
+    edicoesDe: (uid) => base.edicoes.filter((e) => e.uid === uid),
   };
+  return base;
 }
 
 export async function registrosPeriodo(uid, iniMs, fimMs) {

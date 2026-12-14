@@ -12,29 +12,34 @@ export function validarUsuario({ nome, email, papel, senha } = {}, novo = true) 
   return null;
 }
 
-// Ficha: horário pode ficar vazio (escala ainda não definida pelo dono).
+// Ficha: escala livre por dia da semana. escala = {0..6: {entrada, saida} | null} (null = folga fixa).
+// Tudo pode ficar vazio (escala ainda não definida pelo dono).
+const DIAS_NOME = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 export function validarFicha(f = {}) {
-  const e = f.horaEntrada || "", s = f.horaSaida || "";
-  if ((e || s) && !(HM.test(e) && HM.test(s))) return "Preencha entrada e saída no formato 00:00 (ou deixe as duas vazias).";
-  if (e && e === s) return "Entrada e saída não podem ser iguais.";
-  if (!Array.isArray(f.dias) || f.dias.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) return "Dias inválidos.";
-  if (e && !f.dias.length) return "Marque pelo menos um dia de trabalho.";
+  const esc = f.escala || {};
+  for (let i = 0; i < 7; i++) {
+    const d = esc[i];
+    if (!d) continue;
+    if (!HM.test(d.entrada || "") || !HM.test(d.saida || "")) return `${DIAS_NOME[i]}: preencha a entrada e a saída (ou desmarque o dia).`;
+    if (d.entrada === d.saida) return `${DIAS_NOME[i]}: entrada e saída não podem ser iguais.`;
+  }
   if (f.jornada != null && !(f.jornada > 0 && f.jornada <= 24)) return "Jornada deve ficar entre 0 e 24 horas (ou vazia).";
   if (f.admissao && !/^\d{4}-\d{2}-\d{2}$/.test(f.admissao)) return "Data de admissão inválida.";
   if ((f.obs || "").length > 500) return "Observação muito longa (máximo 500).";
   return null;
 }
 
-// Limpa os dados do formulário antes de validar/gravar.
+// Limpa os dados do formulário antes de validar/gravar. Aceita a escala nova ou o formato antigo (horaEntrada/horaSaida/dias).
 export function normalizarFicha(f = {}) {
   const t = (x) => String(x ?? "").trim();
   const j = t(f.jornada).replace(",", ".");
-  return {
-    cargo: t(f.cargo), telefone: t(f.telefone), admissao: t(f.admissao), obs: t(f.obs),
-    horaEntrada: t(f.horaEntrada), horaSaida: t(f.horaSaida),
-    dias: [...new Set((f.dias || []).map(Number))].sort((a, b) => a - b),
-    jornada: j === "" ? null : Number(j),
-  };
+  const escala = {};
+  for (let i = 0; i < 7; i++) {
+    let d = f.escala ? (f.escala[i] ?? f.escala[String(i)]) : null;
+    if (!f.escala && (f.dias || []).map(Number).includes(i) && (f.horaEntrada || f.horaSaida)) d = { entrada: f.horaEntrada, saida: f.horaSaida };
+    escala[i] = d ? { entrada: t(d.entrada), saida: t(d.saida) } : null;
+  }
+  return { cargo: t(f.cargo), telefone: t(f.telefone), admissao: t(f.admissao), obs: t(f.obs), jornada: j === "" ? null : Number(j), escala };
 }
 
 // Ativos primeiro; depois donos, gerentes, funcionários, tablet; depois nome.

@@ -6,7 +6,7 @@ import { somaDias } from "./rotinas.js";
 
 export const STATUS_DIA = {
   ok: "Presente", atraso: "Atraso", falta: "Falta", nao_chegou: "Ainda não chegou", aguardando: "Aguardando",
-  futuro: "", folga: "Folga", sem_escala: "", nao_escalado: "",
+  futuro: "", folga: "Folga", sem_escala: "", nao_escalado: "", extra: "Dia extra",
 };
 export const STATUS_AJUSTE = { pendente: "Aguardando o dono", aprovado: "Aprovado", recusado: "Recusado" };
 export const MAX_DIAS_AJUSTE = 31;

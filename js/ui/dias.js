@@ -7,7 +7,7 @@ import { NOMES_DIAS, diaSemana } from "../core/rotinas.js";
 import { esc } from "../core/cadastro.js";
 import { icone } from "./ui.js";
 
-export const SELO_STATUS = { ok: "selo-ok", atraso: "selo-alerta", falta: "selo-erro", nao_chegou: "selo-erro", aguardando: "selo-neutro", folga: "selo-info" };
+export const SELO_STATUS = { ok: "selo-ok", atraso: "selo-alerta", falta: "selo-erro", nao_chegou: "selo-erro", aguardando: "selo-neutro", folga: "selo-info", extra: "selo-marca" };
 const CURTO = { entrada: "Entrada", intervalo_inicio: "Intervalo", intervalo_fim: "Volta", saida: "Saída" };
 
 function chip(x, { editavel, comprovante }) {
@@ -34,6 +34,9 @@ export function listaDias(r, { editavel = false, comprovante = false } = {}) {
     const extras = [
       d.feriado ? `<span class="selo-marca">${icone("festa", "w-3.5 h-3.5")}${esc(d.feriado)}</span>` : "",
       d.folga ? `<span class="selo-info">${TIPOS_FOLGA[d.folga]}</span>` : "",
+      d.foraEscala ? '<span class="selo-alerta">Trabalhou fora da escala</span>' : "",
+      d.alterado ? `<span class="selo-neutro">Horário do dia: ${d.previstoEntrada}–${d.previstoSaida}</span>` : "",
+      d.extra && !d.foraEscala && d.previstoEntrada ? `<span class="selo-neutro">Extra previsto: ${d.previstoEntrada}–${d.previstoSaida}</span>` : "",
       d.atrasoMin ? `<span class="selo-alerta">Atraso ${d.atrasoMin} min</span>` : "",
       d.extraMin ? `<span class="selo-info">Extra ${fmtMin(d.extraMin)}</span>` : "",
       d.noturnoSeg ? `<span class="selo-neutro">${icone("lua", "w-3.5 h-3.5")}Noturno ${fmtHoras(d.noturnoSeg)}</span>` : "",
@@ -73,6 +76,7 @@ export function kpisMes(r) {
     ${k(r.tot.faltas, "Faltas", r.tot.faltas ? "text-red-700" : "")}
     ${k(`${r.tot.atrasos}<span class="text-sm font-medium text-stone-600"> · ${r.tot.atrasoMin} min</span>`, "Atrasos", r.tot.atrasos ? "text-amber-800" : "")}
     ${k(fmtMin(r.tot.extraMin), "Horas extras")}
+    ${r.tot.diasExtra ? k(r.tot.diasExtra, "Dias extras", "text-marca") : ""}
     ${k(fmtHoras(r.legal?.noturnoSeg || 0), "Noturnas (22h–5h)")}
     ${r.tot.incompletos ? k(r.tot.incompletos, "Dias sem saída", "text-amber-800") : ""}
     ${alertas ? k(alertas, "Alertas de descanso", "text-red-700") : ""}

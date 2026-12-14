@@ -3,7 +3,7 @@
 import { doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { db, erroAmigavel } from "../firebase.js";
 import { TIPOS_PONTO, horaLocal, fmtHoras, diaLocal } from "../core/ponto.js";
-import { TIPOS_FOLGA, fmtMin } from "../core/escala.js";
+import { TIPOS_FOLGA, fmtMin, resumoEscala } from "../core/escala.js";
 import { mesesDisponiveis, nomeMes, janelaMes, montarMes, STATUS_DIA } from "../core/historico.js";
 import { analisarLegal, feriadosDoMes, feriadosNacionais, FERIADOS_SUGERIDOS } from "../core/legal.js";
 import { csvFrequencia, linhaFrequencia } from "../core/equipe.js";
@@ -165,17 +165,17 @@ function relatorio(lista, empresa, feriados) {
   const th = "border border-stone-400 px-1 py-0.5 bg-stone-100", td = "border border-stone-300 px-1 py-0.5";
   const resumo = `<div class="pagina">
     ${cabecalho(empresa, `${nomeMes(mes)} · resumo geral`)}
-    <table class="w-full text-xs border-collapse"><thead><tr>${["Funcionário", "Horas trab.", "Presentes", "Faltas", "Atrasos (min)", "Horas extras", "Noturnas reais", "Noturnas reduzidas", "Horas em feriado", "Alertas descanso", "Sem facial"].map((h) => `<th class="${th}">${h}</th>`).join("")}</tr></thead>
-    <tbody>${lista.map(({ linha: l }) => `<tr><td class="${td}">${esc(l.nome)}</td><td class="${td} text-center">${fmtHoras(l.totalSegundos)}</td><td class="${td} text-center">${l.presentes}</td><td class="${td} text-center">${l.faltas}</td><td class="${td} text-center">${l.atrasos} (${l.atrasoMin})</td><td class="${td} text-center">${fmtMin(l.extraMin)}</td><td class="${td} text-center">${fmtHoras(l.noturnoSeg)}</td><td class="${td} text-center">${fmtHoras(l.noturnoFictoSeg)}</td><td class="${td} text-center">${fmtHoras(l.feriadoSeg)}</td><td class="${td} text-center">${l.diasIntervalo + l.diasInterjornada}</td><td class="${td} text-center">${l.semFacial}</td></tr>`).join("")}</tbody></table>
+    <table class="w-full text-xs border-collapse"><thead><tr>${["Funcionário", "Horas trab.", "Presentes", "Faltas", "Atrasos (min)", "Horas extras", "Dias extras", "Noturnas reais", "Noturnas reduzidas", "Horas em feriado", "Alertas descanso", "Sem facial"].map((h) => `<th class="${th}">${h}</th>`).join("")}</tr></thead>
+    <tbody>${lista.map(({ linha: l }) => `<tr><td class="${td}">${esc(l.nome)}</td><td class="${td} text-center">${fmtHoras(l.totalSegundos)}</td><td class="${td} text-center">${l.presentes}</td><td class="${td} text-center">${l.faltas}</td><td class="${td} text-center">${l.atrasos} (${l.atrasoMin})</td><td class="${td} text-center">${fmtMin(l.extraMin)}</td><td class="${td} text-center">${l.diasExtra || 0}</td><td class="${td} text-center">${fmtHoras(l.noturnoSeg)}</td><td class="${td} text-center">${fmtHoras(l.noturnoFictoSeg)}</td><td class="${td} text-center">${fmtHoras(l.feriadoSeg)}</td><td class="${td} text-center">${l.diasIntervalo + l.diasInterjornada}</td><td class="${td} text-center">${l.semFacial}</td></tr>`).join("")}</tbody></table>
     <p class="text-xs mt-2">Feriados no mês: ${feriados.size ? [...feriados].sort().map(([d, n]) => `${dataBR(d)} ${esc(n)}`).join("; ") : "nenhum"}.</p>
     ${notas(geradoEm)}</div>`;
 
   const paginas = lista.map(({ p, ficha, r }) => {
-    const dias = r.dias.filter((d) => d.turnos.length || d.anulados.length || ["falta", "folga"].includes(d.status) || d.feriado);
+    const dias = r.dias.filter((d) => d.turnos.length || d.anulados.length || ["falta", "folga", "extra"].includes(d.status) || d.feriado);
     const correcoes = r.dias.reduce((s, d) => s + d.anulados.length + d.turnos.flatMap((t) => t.regs).filter((x) => x.editado).length, 0);
     const linhas = dias.map((d) => {
       const regs = d.turnos.flatMap((t) => t.regs).map((x) => `${TIPOS_PONTO[x.tipo].replace("Início do intervalo", "Int.").replace("Fim do intervalo", "Volta")} ${horaLocal(x.ms)}${x.editado ? "*" : ""}${x.origem === "ajuste" ? "ª" : ""}`).join(" · ");
-      const obs = [STATUS_DIA[d.status] || "", d.folga ? TIPOS_FOLGA[d.folga] : "", d.feriado ? `Feriado: ${esc(d.feriado)}` : "", d.atrasoMin ? `atraso ${d.atrasoMin} min` : "", d.extraMin ? `extra ${fmtMin(d.extraMin)}` : "",
+      const obs = [STATUS_DIA[d.status] || "", d.folga ? TIPOS_FOLGA[d.folga] : "", d.feriado ? `Feriado: ${esc(d.feriado)}` : "", d.foraEscala ? "fora da escala" : "", d.alterado ? `horário do dia ${d.previstoEntrada}–${d.previstoSaida}` : "", d.atrasoMin ? `atraso ${d.atrasoMin} min` : "", d.extraMin ? `extra ${fmtMin(d.extraMin)}` : "",
         d.alertaIntervalo ? "intervalo < mínimo" : "", d.alertaInterjornada ? "descanso < 11 h" : "", d.anulados.length ? `${d.anulados.length} anulado(s)` : ""].filter(Boolean).join("; ");
       return `<tr><td class="${td} whitespace-nowrap">${dataBR(d.dia).slice(0, 5)} ${NOMES_DIAS[diaSemana(d.dia)]}</td><td class="${td}">${regs || "-"}</td><td class="${td} text-center">${d.segundos ? fmtHoras(d.segundos) : ""}</td><td class="${td} text-center">${d.noturnoSeg ? fmtHoras(d.noturnoSeg) : ""}</td><td class="${td}">${obs}</td></tr>`;
     }).join("");
@@ -185,12 +185,12 @@ function relatorio(lista, empresa, feriados) {
       <div class="text-sm grid grid-cols-2 gap-x-4 mb-2">
         <div><b>Funcionário:</b> ${esc(p.nome)}</div><div><b>Cargo:</b> ${esc(ficha.cargo || "-")}</div>
         <div><b>Admissão:</b> ${ficha.admissao ? dataBR(ficha.admissao) : "-"}</div>
-        <div><b>Escala:</b> ${ficha.horaEntrada ? `${ficha.horaEntrada}–${ficha.horaSaida} · ${(ficha.dias || []).map((i) => NOMES_DIAS[i]).join(", ")}` : "não definida"}</div>
+        <div class="col-span-2"><b>Escala:</b> ${esc(resumoEscala(ficha)) || "não definida"}</div>
       </div>
       <table class="w-full text-xs border-collapse"><thead><tr>${["Dia", "Registros", "Horas", "Noturno", "Observações"].map((h) => `<th class="${th}">${h}</th>`).join("")}</tr></thead><tbody>${linhas || `<tr><td colspan="5" class="${td} text-center">Sem registros.</td></tr>`}</tbody></table>
       <div class="grid grid-cols-5 gap-1 mt-2 text-xs">
         ${tot(fmtHoras(r.totalSegundos), "horas trabalhadas")}${tot(fmtMin(r.tot.extraMin), "horas extras")}${tot(fmtHoras(r.legal.noturnoSeg), "noturnas reais")}${tot(fmtHoras(r.legal.noturnoFictoSeg), "noturnas reduzidas")}${tot(fmtHoras(r.legal.feriadoSeg), "em feriado")}
-        ${tot(r.tot.presentes, "dias presentes")}${tot(r.tot.faltas, "faltas")}${tot(`${r.tot.atrasos} (${r.tot.atrasoMin} min)`, "atrasos")}${tot(r.legal.diasIntervalo + r.legal.diasInterjornada, "alertas de descanso")}${tot(correcoes, "correções do dono")}
+        ${tot(r.tot.presentes + (r.tot.diasExtra ? ` (${r.tot.diasExtra} extra)` : ""), "dias trabalhados")}${tot(r.tot.faltas, "faltas")}${tot(`${r.tot.atrasos} (${r.tot.atrasoMin} min)`, "atrasos")}${tot(r.legal.diasIntervalo + r.legal.diasInterjornada, "alertas de descanso")}${tot(correcoes, "correções do dono")}
       </div>
       <p class="text-[10px] mt-1">* horário corrigido pelo empregador (motivo registrado no sistema) · ª lançado por pedido de ajuste aprovado.</p>
       <div class="grid grid-cols-2 gap-10 mt-10 text-xs text-center">

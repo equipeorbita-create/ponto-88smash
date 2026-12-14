@@ -142,7 +142,11 @@ service cloud.firestore {
       allow read: if ativo() && (resource.data.uid == request.auth.uid || ehOperacional());
       allow create, update: if ehAdmin()
         && request.resource.data.uid is string && request.resource.data.data is string && request.resource.data.data.size() == 10
-        && request.resource.data.tipo in ['folga', 'atestado', 'ferias', 'extra']
+        && request.resource.data.tipo in ['folga', 'atestado', 'ferias', 'extra', 'horario']
+        // dia extra e horário diferente trazem o horário do dia (HH:MM)
+        && (!(request.resource.data.tipo in ['extra', 'horario'])
+            || (request.resource.data.entrada is string && request.resource.data.entrada.size() == 5
+                && request.resource.data.saida is string && request.resource.data.saida.size() == 5))
         && id == request.resource.data.uid + '_' + request.resource.data.data;
       allow delete: if ehAdmin();
     }
