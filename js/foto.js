@@ -62,6 +62,7 @@ export async function buscarFotos(idToken, ids) {
 }
 
 export const redefinirPinRemoto = (idToken, uidAlvo, pin) => chamarScript({ acao: "redefinirPin", idToken, uidAlvo, pin });
+export const definirLoginRemoto = (idToken, uidAlvo, login) => chamarScript({ acao: "definirLogin", idToken, uidAlvo, login });
 
 // Mensagens em português para os erros do script
 export function motivoScript(e = "") {
@@ -74,5 +75,7 @@ export function motivoScript(e = "") {
   if (e === "pediu_login" || /Failed to fetch|NetworkError|Load failed/i.test(e)) return "o script não está público: em Implantar, use “Qualquer pessoa”";
   if (e === "hash_diferente") return "a foto chegou alterada e foi recusada";
   if (e === "token_invalido") return "login expirado: entre de novo";
+  if (e === "login_em_uso") return "esse usuário já está sendo usado por outra pessoa";
+  if (e === "login_invalido") return "usuário inválido (use de 3 a 30 letras ou números, sem espaço)";
   return e || "erro desconhecido";
 }

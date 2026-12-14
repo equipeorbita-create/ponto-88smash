@@ -5,7 +5,7 @@ import { collection, getDocs, doc, getDoc, setDoc, updateDoc, deleteDoc, serverT
 import { firebaseConfig } from "../firebase-config.js";
 import { db, auth, PAPEIS, erroAmigavel } from "../firebase.js";
 import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, gerarPin, normalizarLogin, usuarioDoEmail, emailInterno, loginSugerido, esc, BATEM_PONTO } from "../core/cadastro.js";
-import { redefinirPinRemoto, motivoScript } from "../foto.js";
+import { redefinirPinRemoto, definirLoginRemoto, motivoScript } from "../foto.js";
 import { iniciais } from "../core/quiosque.js";
 import { NOMES_DIAS } from "../core/rotinas.js";
 import { escalaSemanal, duracaoHoras, hm } from "../core/escala.js";
@@ -120,6 +120,9 @@ function formUsuario(u) {
     corpo: `<label class="rotulo">Nome<input name="nome" class="campo" value="${esc(u?.nome || "")}" required maxlength="60" autocomplete="off"></label>
       <label class="rotulo">Perfil<select name="papel" class="campo" ${souEu ? "disabled" : ""}>${novo ? '<option value="">Escolha…</option>' : ""}${opcoes}</select>
         <span class="ajuda block font-normal">Dono: tudo · Gerente: vê a equipe e bate ponto · Funcionário: bate ponto · Tablet: a conta do tablet da loja.</span></label>
+      ${!novo ? `<label class="rotulo">Usuário de login
+          <input name="loginNovo" class="campo" value="${esc(usuarioDoEmail(u.email || ""))}" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <span class="ajuda block font-normal">Pode trocar um e-mail por um usuário curto (ex.: ${esc(loginSugerido(u.nome).split(".")[0] || "davi")}). ${souEu ? "Depois, você entra com o novo usuário e o mesmo PIN." : "A pessoa passa a entrar com o novo usuário e o mesmo PIN."}</span></label>` : ""}
       ${novo ? `<label class="rotulo">Usuário para entrar
           <input name="login" class="campo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ex.: bruno.lima" required>
           <span class="ajuda block font-normal">Letras e números, sem espaço. Se a pessoa tiver e-mail de verdade, pode usar o e-mail.</span></label>
@@ -141,8 +144,17 @@ function formUsuario(u) {
           await setDoc(doc(db, "usuarios", user.uid), { nome: dados.nome, email, papel: dados.papel, ativo: true, ...(dados.papel !== "quiosque" ? { pinDefinido: false } : {}), criadoPor: eu.uid, criadoEm: serverTimestamp() });
           acessoCriado({ ...dados, email });
         } else {
-          await updateDoc(doc(db, "usuarios", u.uid), { nome: dados.nome, papel: dados.papel, ativo: u.ativo === true, alteradoPor: eu.uid, alteradoEm: serverTimestamp() });
-          toast("Alterações salvas.");
+          // troca do login (e-mail interno) passa pelo script do Google, que tem permissão de administrador no Firebase
+          const loginNovo = (f.loginNovo || "").trim(), emailNovo = loginNovo ? normalizarLogin(loginNovo) : u.email;
+          if (loginNovo && !emailNovo) return "Usuário inválido: use de 3 a 30 letras ou números, sem espaço (ex.: davi).";
+          const mudouLogin = emailNovo && emailNovo !== u.email;
+          if (mudouLogin) {
+            if (!emailInterno(emailNovo)) return "Para trocar, informe um usuário curto (sem @).";
+            const r = await definirLoginRemoto(await auth.currentUser.getIdToken(), u.uid, usuarioDoEmail(emailNovo));
+            if (!r.ok) return `Não foi possível trocar o usuário: ${motivoScript(r.erro)}.`;
+          }
+          await updateDoc(doc(db, "usuarios", u.uid), { nome: dados.nome, papel: dados.papel, ativo: u.ativo === true, ...(mudouLogin ? { email: emailNovo } : {}), alteradoPor: eu.uid, alteradoEm: serverTimestamp() });
+          toast(mudouLogin ? `Pronto! ${souEu ? "Você entra" : `${u.nome} entra`} agora com o usuário “${usuarioDoEmail(emailNovo)}”.` : "Alterações salvas.", "ok", 7000);
         }
         carregar();
       } catch (e) {

@@ -3,6 +3,7 @@
  *  - acao "foto" (padrão): recebe a foto do TABLET, confere a impressão digital (hash SHA-256) e salva numa pasta PRIVADA do Drive.
  *  - acao "ver": devolve fotos para o painel do DONO (perfil admin conferido no Firebase).
  *  - acao "redefinirPin": o DONO cria um PIN novo para quem esqueceu (o e-mail das pessoas é inventado).
+ *  - acao "definirLogin": o DONO troca o login de alguém (ou o próprio) por um usuário curto (ex.: davi).
  *
  * Propriedades do script (Configurações do projeto > Propriedades do script):
  *   API_KEY    = apiKey do Firebase (a mesma do js/firebase-config.js)
@@ -17,6 +18,7 @@ function doPost(e) {
     if (!prop('API_KEY') || !prop('TABLET_UID') || !prop('PASTA_ID')) return saida({ ok: false, erro: 'faltam_propriedades' });
     if (d.acao === 'ver') return saida(verFotos(d));
     if (d.acao === 'redefinirPin') return saida(redefinirPin(d));
+    if (d.acao === 'definirLogin') return saida(definirLogin(d));
     return saida(salvarFoto(d));
   } catch (err) {
     return saida({ ok: false, erro: String(err) });
@@ -107,6 +109,23 @@ function redefinirPin(d) {
   });
   if (r.getResponseCode() !== 200) return { ok: false, erro: 'falha_firebase', detalhe: r.getContentText().slice(0, 300) };
   return { ok: true };
+}
+
+// ---------- 4) dono troca o login (e-mail) de alguém por um usuário curto ----------
+function definirLogin(d) {
+  var dono = exigirDono(d); if (dono.erro) return { ok: false, erro: dono.erro, detalhe: dono.detalhe };
+  var login = String(d.login || '').toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(login)) return { ok: false, erro: 'login_invalido' };
+  if (!lerUsuario(String(d.uidAlvo || ''), d.idToken)) return { ok: false, erro: 'usuario_nao_encontrado' };
+  var email = login + '@ponto88smash.app', projeto = prop('PROJECT_ID');
+  var r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/projects/' + projeto + '/accounts:update', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'x-goog-user-project': projeto },
+    payload: JSON.stringify({ localId: String(d.uidAlvo), email: email })
+  });
+  var txt = r.getContentText();
+  if (r.getResponseCode() !== 200) return { ok: false, erro: txt.indexOf('EMAIL_EXISTS') >= 0 ? 'login_em_uso' : 'falha_firebase', detalhe: txt.slice(0, 300) };
+  return { ok: true, email: email };
 }
 
 function hex(bytes) { return bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }

@@ -24,6 +24,8 @@ def responder(route):
         out = {"ok": True, "fotos": fotos}
     elif d.get("acao") == "redefinirPin":
         out = {"ok": True}
+    elif d.get("acao") == "definirLogin":
+        out = {"ok": True, "email": d.get("login", "") + "@ponto88smash.app"}
     else:
         dados = base64.b64decode(d.get("imagem", "")); h = hashlib.sha256(dados).hexdigest()
         out = {"ok": h == d.get("hash"), "erro": None if h == d.get("hash") else "hash_diferente", "id": "upload" + h[:10], "url": "https://drive.google.com/file/d/upload" + h[:10] + "/view", "hash": h, "bytes": len(dados)}
