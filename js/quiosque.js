@@ -308,7 +308,7 @@ async function registrar(tipo) {
       mensagem("Registrando…", `${TIPOS_PONTO[tipo]} · enviando a foto de conferência…`);
       const base64 = tirarFoto(video, carimbo(p.nome, tipo, agora));
       const r = await enviarFoto({ idToken: await auth.currentUser.getIdToken(), base64, nome: p.nome, tipo, dia: diaLocal(agora), hora: horaLocal(agora, true) });
-      if (r?.ok) foto = r.url; else { fotoErro = r?.erro || "desconhecido"; console.warn("foto não enviada", r); }
+      if (r?.ok) foto = r.url; else { fotoErro = [r?.erro || "desconhecido", r?.recebido, r?.detalhe].filter(Boolean).join(" "); console.warn("foto não enviada", r); }
     } catch (e) { fotoErro = String(e?.message || e); console.warn("foto", e); }
   }
   try {
@@ -333,7 +333,10 @@ async function registrar(tipo) {
 function motivoFoto(e = "") {
   e = String(e || "");
   if (e === "nao_configurado") return "endereço do script não configurado";
-  if (e === "nao_autorizado") return "o script recusou: confira TABLET_UID e API_KEY nas propriedades do script";
+  if (e === "nao_autorizado") return "o script recusou: atualize o Code.gs (Fase 6) para ver o motivo exato";
+  if (e.startsWith("uid_diferente")) return `o TABLET_UID nas propriedades do script está errado. O certo é: ${e.split(" ")[1] || "?"}`;
+  if (e.startsWith("token_invalido")) return `a API_KEY nas propriedades do script está errada (${e.slice(15)})`;
+  if (e === "faltam_propriedades") return "faltam propriedades no script (API_KEY, TABLET_UID ou PASTA_ID)";
   if (e === "demorou") return "o Google Drive demorou mais de 25 s";
   if (e === "pediu_login" || /Failed to fetch|NetworkError|Load failed/i.test(e)) return "o script não está público: em Implantar, use “Qualquer pessoa”";
   if (e === "sem_imagem") return "a câmera não estava pronta";
