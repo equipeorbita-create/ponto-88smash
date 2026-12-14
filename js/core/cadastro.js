@@ -51,3 +51,12 @@ export function gerarSenha(n = 8) {
 }
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+
+// Troca de senha dentro do sistema (sem depender de e-mail). Devolve texto de erro ou null.
+export function validarTrocaSenha({ atual, nova, repetir } = {}) {
+  if (!atual) return "Digite a sua senha atual.";
+  if (!nova || nova.length < 6) return "A nova senha precisa ter pelo menos 6 caracteres.";
+  if (nova !== repetir) return "A confirmação não é igual à nova senha.";
+  if (nova === atual) return "A nova senha precisa ser diferente da atual.";
+  return null;
+}

@@ -48,6 +48,9 @@ export async function signInWithEmailAndPassword(auth, email) {
 }
 export async function signOut(auth) { auth.currentUser = null; if (auth === authPadrao) { G.__demoLogado = null; try { sessionStorage.removeItem("__demoLogado"); } catch { /* */ } } }
 export async function sendPasswordResetEmail() {}
+export const EmailAuthProvider = { credential: (email, senha) => ({ email, senha }) };
+export async function reauthenticateWithCredential(user, cred) { if (cred.senha === "errada") { const e = new Error("x"); e.code = "auth/invalid-credential"; throw e; } return { user }; }
+export async function updatePassword() {}
 export async function createUserWithEmailAndPassword(auth, email) { const uid = "u" + Math.random().toString(36).slice(2, 10); G.__DEMO.contas[uid] = { email }; auth.currentUser = usuarioDemo(uid); return { user: auth.currentUser }; }
 
 // ---------- firestore ----------

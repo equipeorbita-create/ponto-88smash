@@ -119,7 +119,7 @@ function formUsuario(u) {
         <span class="ajuda block font-normal">Dono: tudo · Gerente: vê a equipe e bate ponto · Funcionário: bate ponto · Tablet: a conta do tablet da loja.</span></label>
       ${novo ? `<label class="rotulo">Senha inicial
         <div class="flex gap-2"><input name="senha" class="campo font-mono" value="${gerarSenha()}" minlength="6" required autocomplete="off"><button type="button" id="gerar" class="btn-secundario mt-1">Gerar</button></div>
-        <span class="ajuda block font-normal">Anote e passe para a pessoa. Depois ela pode trocar em “Esqueci minha senha”. Para o tablet, use uma senha forte e guarde bem.</span></label>` : ""}`,
+        <span class="ajuda block font-normal">Anote e passe para a pessoa. Depois ela mesma troca dentro do sistema, no botão “Trocar senha” (ícone de chave). Para o tablet, use uma senha forte e guarde bem.</span></label>` : ""}`,
     acoes: [{ valor: "cancelar", texto: "Cancelar" }, { valor: "ok", texto: novo ? "Criar usuário" : "Salvar", classe: "btn-primario" }],
     aoEnviar: async (form) => {
       const f = Object.fromEntries(new FormData(form));
@@ -152,7 +152,7 @@ function formUsuario(u) {
 function senhaCriada(dados) {
   abrirModal({
     titulo: `${esc(dados.nome)} foi criado`,
-    corpo: `<div class="aviso-ok">${icone("ok")}<div>Anote e entregue à pessoa. Esta senha não será mostrada de novo.</div></div>
+    corpo: `<div class="aviso-ok">${icone("ok")}<div>Anote e entregue à pessoa. Esta senha não será mostrada de novo. No primeiro acesso, peça para ela trocar no botão “Trocar senha” (ícone de chave).</div></div>
       <dl class="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm"><dt class="text-stone-600">E-mail</dt><dd class="font-medium break-all">${esc(dados.email)}</dd>
       <dt class="text-stone-600">Senha</dt><dd class="font-mono text-lg font-semibold">${esc(dados.senha)}</dd></dl>`,
     acoes: [{ valor: "cancelar", texto: "Anotei", classe: "btn-primario" }],

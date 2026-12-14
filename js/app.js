@@ -4,6 +4,7 @@ import { configurado, usuarioAtual, sair, PAPEIS } from "./firebase.js";
 import { esc } from "./core/cadastro.js";
 import { iniciais } from "./core/quiosque.js";
 import { icone, erroBloco } from "./ui/ui.js";
+import { trocarSenha } from "./ui/conta.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -92,4 +93,6 @@ async function iniciar() {
 const fazerSair = async () => { await sair(); location.replace("index.html"); };
 $("sairLateral").onclick = fazerSair;
 $("sairTopo").onclick = fazerSair;
+$("senhaLateral").onclick = trocarSenha;
+$("senhaTopo").onclick = trocarSenha;
 iniciar().catch((e) => { console.error(e); $("conteudo").innerHTML = erroBloco(`Erro ao carregar: ${e.message}`); });

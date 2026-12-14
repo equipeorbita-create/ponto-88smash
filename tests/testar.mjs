@@ -4,7 +4,7 @@ import { diaSemana, somaDias } from "../js/core/rotinas.js";
 import { proximosTipos, esperaBatida, situacao, agruparTurnos, totalSegundos, diaLocal, fmtHoras, inicioMesMs, fimMesMs } from "../js/core/ponto.js";
 import { aplicarEdicoes, validarEdicao } from "../js/core/ponto-edicao.js";
 import { analisarDia, analisarMes, previstoNoDia, jornadaHoras, msDe, semana } from "../js/core/escala.js";
-import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc } from "../js/core/cadastro.js";
+import { validarUsuario, validarFicha, normalizarFicha, ordenarUsuarios, gerarSenha, esc, validarTrocaSenha } from "../js/core/cadastro.js";
 import { listaDoTablet, ultimoEfetivo, avaliarCadastro, carimbo, iniciais } from "../js/core/quiosque.js";
 import { mesesDisponiveis, nomeMes, montarMes, validarAjuste } from "../js/core/historico.js";
 import { situacaoHoje, contarCategorias, ordenarHoje, linhaFrequencia, csvEspelho, csvFrequencia, paraCSV } from "../js/core/equipe.js";
@@ -280,5 +280,12 @@ t("comprovante", () => {
   assert.match(txt, /CNPJ 00\.000\.000\/0001-00/); assert.match(txt, /14\/12\/2026, 17:05:00 \(horário de Brasília/); assert.match(txt, /tablet da loja · verificação: facial/); assert.match(txt, /Código: abc/);
 });
 
+t("trocar senha dentro do sistema", () => {
+  assert.equal(validarTrocaSenha({ atual: "", nova: "abcdef", repetir: "abcdef" }), "Digite a sua senha atual.");
+  assert.equal(validarTrocaSenha({ atual: "x", nova: "abc", repetir: "abc" }), "A nova senha precisa ter pelo menos 6 caracteres.");
+  assert.equal(validarTrocaSenha({ atual: "x", nova: "abcdef", repetir: "abcdeg" }), "A confirmação não é igual à nova senha.");
+  assert.equal(validarTrocaSenha({ atual: "abcdef", nova: "abcdef", repetir: "abcdef" }), "A nova senha precisa ser diferente da atual.");
+  assert.equal(validarTrocaSenha({ atual: "velha1", nova: "nova123", repetir: "nova123" }), null);
+});
 console.log(`\n${ok} testes ok, ${falhou} falharam.`);
 process.exit(falhou ? 1 : 0);
