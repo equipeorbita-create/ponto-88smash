@@ -4,7 +4,7 @@
 - toque no nome → o tablet **reconhece o rosto** (15 s) → aparecem os botões do próximo registro;
 - não reconheceu ou está sem câmera → **senha** (o registro fica marcado "sem facial");
 - primeira vez → senha → **termo de consentimento (LGPD)** → cadastro do rosto. A pessoa pode recusar e usar só a senha;
-- **bloqueia batida repetida** em menos de 2 minutos;
+- **bloqueia batida repetida** em menos de 45 segundos;
 - tira **foto de conferência** com nome, tipo e hora e guarda no seu Google Drive, em pasta privada;
 - exige internet, mantém a tela ligada e volta para a lista após 40 s parado (ou 6 s depois de registrar).
 
@@ -52,7 +52,7 @@ Sem esta parte, o ponto funciona normalmente, só que **sem foto** de conferênc
 ## Parte D: testar (com um funcionário de teste)
 1. Toque no nome. Como ele ainda não tem rosto: **senha** > **Aceito** > fique parado olhando a câmera > deve aparecer "Rosto cadastrado!" > toque em **Entrada** > "✅ Registrado!".
 2. Toque no nome de novo logo em seguida: deve pedir para **aguardar** (proteção contra duplicado).
-3. Depois de 2 minutos, toque no nome: deve **reconhecer o rosto** e mostrar "Início do intervalo" e "Saída".
+3. Depois de 45 segundos, toque no nome: deve **reconhecer o rosto** e mostrar "Início do intervalo" e "Saída".
 4. Teste o erro: com **outra pessoa** na frente da câmera, deve dizer "Não reconheci". Use **Usar senha** e o registro sai como "sem facial".
 5. Para conferir os registros (as telas de relatório chegam na Fase 5): Firebase > Firestore > `ponto` > uid da pessoa > `registros`.
 6. Se você fez a Parte B: confira a foto na pasta do Drive, dentro da pasta do mês.

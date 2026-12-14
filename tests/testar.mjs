@@ -41,7 +41,7 @@ t("situação", () => {
 });
 
 // batida repetida (novo)
-t("bloqueia batida em menos de 2 min", () => { assert.equal(esperaBatida({ ms: agora - 30e3 }, agora), 90); assert.equal(esperaBatida({ ms: agora - 120e3 }, agora), 0); assert.equal(esperaBatida(null, agora), 0); });
+t("bloqueia batida em menos de 45 s", () => { assert.equal(esperaBatida({ ms: agora - 30e3 }, agora), 15); assert.equal(esperaBatida({ ms: agora - 45e3 }, agora), 0); assert.equal(esperaBatida(null, agora), 0); });
 
 // turnos
 t("turno com intervalo", () => {

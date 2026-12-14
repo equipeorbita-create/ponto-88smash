@@ -1,7 +1,7 @@
 # Ponto 88 Smash · Fase 4 ("Meu ponto" no celular)
 
 **O que esta fase entrega:** a aba **Meu ponto** (funcionário e gerente):
-- **Registrar ponto** pelo celular: mostra só o botão certo (Entrada, Intervalo, Volta ou Saída), pede confirmação e bloqueia duplicado em menos de 2 min. Se os donos bloquearam o celular, avisa para usar o tablet;
+- **Registrar ponto** pelo celular: mostra só o botão certo (Entrada, Intervalo, Volta ou Saída), pede confirmação e bloqueia duplicado em menos de 45 s. Se os donos bloquearam o celular, avisa para usar o tablet;
 - **Esqueci de bater:** pedido de ajuste com dia, hora e motivo (até 31 dias atrás) e a lista "Meus pedidos" (aguardando, aprovado ou recusado);
 - **Meu histórico:** escolha qualquer mês dos últimos 5 anos e veja os registros de cada dia, as horas, os atrasos, as faltas, as horas extras e as folgas. Correções dos donos aparecem **em azul, com o motivo**, e registros anulados aparecem **riscados**.
 
@@ -23,7 +23,7 @@ Testei o endereço que você mandou: ele **pede login do Google**. Do jeito que 
 ## Testar a Fase 4 (com o funcionário de teste, de preferência no celular)
 1. Entre com o funcionário de teste. Deve abrir a aba **Meu ponto**.
 2. Toque em **Entrada** > Confirmar. Deve aparecer "✅ Registrado", e o estado passa a "Trabalhando".
-3. O aviso "aguarde X segundos" deve aparecer logo em seguida. Depois de 2 minutos, aparecem "Início do intervalo" e "Saída".
+3. O aviso "aguarde X segundos" deve aparecer logo em seguida. Depois de 45 segundos, aparecem "Início do intervalo" e "Saída".
 4. **Esqueci de bater:** abra a seção, escolha "Saída", ontem às 23:00, motivo "teste" > Enviar. O pedido aparece como "Aguardando o dono" (a aprovação chega na Fase 5).
 5. **Meu histórico:** o registro de hoje deve aparecer na tabela. Troque o mês para ver o seletor funcionando.
 6. **Bloqueio:** como dono, em Usuários > "Bloquear celular". No funcionário, atualize: deve aparecer "bloqueado, use o tablet". Depois, libere de novo.

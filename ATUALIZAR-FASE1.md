@@ -58,7 +58,7 @@ Depois, no Firebase: **Authentication > Configurações > Domínios autorizados 
 ## O que mudou em relação ao sistema antigo
 - **Falha corrigida nas regras:** antes, um funcionário conseguia gravar um ponto "como se fosse do tablet" pelo próprio celular, mesmo com o celular bloqueado. Agora só a conta do tablet grava ponto de tablet.
 - Os donos não batem ponto (as regras já impedem isso), e um dono não consegue se desativar por engano.
-- **Novo:** bloqueio de batida repetida em menos de 2 minutos (a lógica está pronta e passa a ser usada nas Fases 3 e 4).
+- **Novo:** bloqueio de batida repetida em menos de 45 segundos (a lógica está pronta e passa a ser usada nas Fases 3 e 4).
 - O fuso horário fica num lugar só (`js/core/ponto.js`), no horário de Fortaleza.
 - Foi criado o `js/core/rotinas.js`, que faltava.
 

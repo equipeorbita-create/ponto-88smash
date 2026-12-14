@@ -35,7 +35,7 @@ export function proximosTipos(ultimo, agoraMs, limiteHoras = 16) {
 
 // NOVO: evita batida repetida (toque duplo, ou entrada e saída por engano em sequência).
 // Devolve quantos segundos faltam para poder bater de novo (0 = pode bater).
-export function esperaBatida(ultimo, agoraMs, minSeg = 120) {
+export function esperaBatida(ultimo, agoraMs, minSeg = 45) {
   if (!ultimo) return 0;
   const passou = (agoraMs - ultimo.ms) / 1000;
   return passou >= minSeg ? 0 : Math.ceil(minSeg - passou);
